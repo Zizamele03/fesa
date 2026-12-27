@@ -86,7 +86,7 @@ function buildUserMessage({
   length,
 }) {
   const profileDigest = {
-    personal: profile.personal,
+    personal: { fullName: profile.personal?.fullName || '' },
     professionalSummary: profile.professionalSummary,
     skills: profile.skills,
     experience: profile.experience,
@@ -192,43 +192,18 @@ export async function generateCoverLetter({
     },
   ];
 
-  let rawContent;
-  try {
-    rawContent = await chatCompletion({ messages, maxTokens: 2500 });
-  } catch (error) {
-    console.error('AI provider error:', error.message || error);
-
-    if (error.status === 503 || error.status === 429) {
-      const busy = new Error(
-        'The AI service is currently busy. Please wait a moment and try again.',
-      );
-      busy.status = error.status;
-      throw busy;
-    }
-
-    if (error.status === 504 || error.status === 500) {
-      const timeout = new Error(
-        'The AI service is temporarily unavailable. Please try again in a moment.',
-      );
-      timeout.status = error.status;
-      throw timeout;
-    }
-
-    throw new Error('Failed to contact the AI provider.');
-  }
+  const rawContent = await chatCompletion({ messages, maxTokens: 2500 });
 
   let parsed;
   try {
     parsed = extractJsonObject(rawContent);
-  } catch (error) {
-    console.error('Cover letter generation returned invalid JSON:', error.message);
+  } catch {
     throw new Error('AI returned invalid cover letter data.');
   }
 
   try {
     return normalizeGeneratedCoverLetter(parsed);
-  } catch (error) {
-    console.error('Cover letter validation error:', error.message || error);
+  } catch {
     throw new Error('AI cover letter data failed validation.');
   }
 }

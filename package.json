@@ -8,7 +8,10 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "server": "node server/index.mjs",
+    "test:foundation": "node --test tests/foundation.test.mjs",
+    "test:storage-browser": "node tests/storage.browser.mjs"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.9.0",

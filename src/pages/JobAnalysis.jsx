@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Button from '../components/Button.jsx';
 import Card from '../components/Card.jsx';
 import Badge from '../components/Badge.jsx';
@@ -7,7 +7,8 @@ import PageHeader from '../components/PageHeader.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import ErrorState from '../components/ErrorState.jsx';
 import LoadingState from '../components/LoadingState.jsx';
-import { loadProfile } from '../services/careerProfileStore.js';
+import { loadProfileRecord, profileRevision } from '../services/careerProfileStore.js';
+import { applicationJobAnalysis, applicationPath } from '../services/applicationNavigation.js';
 import { updateApplication } from '../services/applicationStore.js';
 import { computeMatch } from '../services/matchEngine.js';
 import { buildAiRequest, mergeAiSuggestions } from '../services/aiMatchMerge.js';
@@ -55,12 +56,16 @@ function SkillGroup({ title, skills }) {
   );
 }
 
-function JobAnalysis() {
-  const location = useLocation();
+function JobAnalysis({ application, setApplication }) {
   const navigate = useNavigate();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
-  const analysis = location.state?.analysis;
-  const applicationId = location.state?.applicationId;
+  const analysis = applicationJobAnalysis(application);
+  const applicationId = application.id;
 
   const [isMatching, setIsMatching] = useState(false);
   const [matchError, setMatchError] = useState('');
@@ -85,11 +90,14 @@ function JobAnalysis() {
   const { job, summary } = analysis;
 
   const handleMatch = async () => {
+    if (isMatching) return;
+    if (application.matchAnalysis && !window.confirm('Re-run match analysis? Previous requirement review decisions will be cleared. Saved documents will need review.')) return;
     setIsMatching(true);
     setMatchError('');
 
     try {
-      const profile = await loadProfile();
+      const profileRecord = await loadProfileRecord();
+      const profile = profileRecord?.profile;
 
       if (!profile) {
         setMatchError(
@@ -113,12 +121,14 @@ function JobAnalysis() {
 
       if (aiReqs.length > 0 && aiEvidence.length > 0) {
         try {
-          const { suggestions } = await fetchAiMatchSuggestions({
+          const { suggestions, aiAvailable } = await fetchAiMatchSuggestions({
             requirements: aiReqs,
             evidence: aiEvidence,
           });
 
-          if (suggestions.length > 0) {
+          if (!aiAvailable) {
+            aiStatus = 'unavailable';
+          } else if (suggestions.length > 0) {
             finalMatch = mergeAiSuggestions(baseMatch, suggestions, profile);
             aiCount = finalMatch.aiAssistedCount || 0;
             aiStatus = aiCount > 0 ? 'used' : 'no_improvement';
@@ -137,17 +147,18 @@ function JobAnalysis() {
         aiAssistedCount: aiCount,
       };
 
-      if (applicationId) {
-        try {
-          await updateApplication(applicationId, { matchAnalysis: savedMatch });
-        } catch (persistError) {
-          console.warn('Could not save match analysis:', persistError);
-        }
+      if (profileRevision(await loadProfileRecord()) !== profileRevision(profileRecord)) {
+        throw new Error('Your Career Profile changed during analysis. Run the match again.');
       }
-
-      navigate('/match-analysis', {
-        state: { matchAnalysis: savedMatch, jobAnalysis: analysis, applicationId },
-      });
+      const saved = await updateApplication(applicationId, {
+        matchAnalysis: savedMatch,
+        requirementReviews: {},
+        matchProfileRevision: profileRevision(profileRecord),
+        resumeNeedsReview: Boolean(application.generatedResume),
+        letterNeedsReview: Boolean(application.coverLetter),
+      }, { expectedRevision: application.revision ?? 0 });
+      setApplication(saved);
+      if (mounted.current) navigate(applicationPath('match', applicationId));
     } catch (error) {
       console.error('Match analysis error:', error);
       setMatchError(
@@ -164,9 +175,12 @@ function JobAnalysis() {
         title="Job Analysis"
         description={`${job.title} · ${job.company}`}
         actions={
+          <div className="button-row">
+          {application.matchAnalysis && <Button to={applicationPath('match', applicationId)} variant="secondary">Open Saved Match</Button>}
           <Button onClick={handleMatch} disabled={isMatching}>
             {isMatching ? 'Analyzing Match...' : 'Analyze My Match'}
           </Button>
+          </div>
         }
       />
 

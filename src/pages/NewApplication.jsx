@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../components/Button.jsx';
 import Card from '../components/Card.jsx';
@@ -7,6 +7,7 @@ import FormField from '../components/FormField.jsx';
 import ErrorState from '../components/ErrorState.jsx';
 import LoadingState from '../components/LoadingState.jsx';
 import { analyzeJobDescription } from '../services/jobAnalysisApi.js';
+import { applicationPath } from '../services/applicationNavigation.js';
 import { createApplication } from '../services/applicationStore.js';
 
 export default function NewApplication() {
@@ -15,11 +16,23 @@ export default function NewApplication() {
   const [jobDescription, setJobDescription] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [unsavedAnalysis, setUnsavedAnalysis] = useState(null);
 
   const navigate = useNavigate();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const fields = { company: companyName.trim(), title: jobTitle.trim(), jobDescription: jobDescription.trim() };
+  const reusableAnalysis = unsavedAnalysis &&
+    unsavedAnalysis.company === fields.company && unsavedAnalysis.title === fields.title &&
+    unsavedAnalysis.jobDescription === fields.jobDescription ? unsavedAnalysis.analysis : null;
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (isAnalyzing) return;
 
     if (
       !companyName.trim() ||
@@ -36,27 +49,21 @@ export default function NewApplication() {
     setErrorMessage('');
 
     try {
-      const analysis = await analyzeJobDescription({
+      const analysis = reusableAnalysis || await analyzeJobDescription(fields);
+
+      if (!mounted.current) return;
+      setUnsavedAnalysis({ ...fields, analysis });
+      const application = await createApplication({
         company: companyName.trim(),
-        title: jobTitle.trim(),
+        jobTitle: jobTitle.trim(),
         jobDescription: jobDescription.trim(),
+        jobAnalysis: analysis,
       });
 
-      let applicationId;
-
-      try {
-        const application = await createApplication({
-          company: companyName.trim(),
-          jobTitle: jobTitle.trim(),
-          jobDescription: jobDescription.trim(),
-          jobAnalysis: analysis,
-        });
-        applicationId = application.id;
-      } catch (persistError) {
-        console.warn('Could not save application:', persistError);
+      if (mounted.current) {
+        setUnsavedAnalysis(null);
+        navigate(applicationPath('job', application.id));
       }
-
-      navigate('/job-analysis', { state: { analysis, applicationId } });
     } catch (error) {
       console.error('Job analysis error:', error);
       setErrorMessage(
@@ -76,7 +83,7 @@ export default function NewApplication() {
 
       <Card className="form-card">
         {isAnalyzing ? (
-          <LoadingState message="Analyzing job description..." />
+          <LoadingState message={reusableAnalysis ? 'Saving application...' : 'Analyzing job description...'} />
         ) : (
           <form onSubmit={handleSubmit}>
             <FormField label="Company Name" htmlFor="companyName" required>
@@ -111,7 +118,7 @@ export default function NewApplication() {
               label="Job Description"
               htmlFor="jobDescription"
               required
-              hint="Paste the full job description. Fesa will analyze the requirements and responsibilities."
+              hint="The job description is sent to the AI service for analysis. Remove any confidential or personal information before submitting."
             >
               <textarea
                 id="jobDescription"
@@ -129,14 +136,14 @@ export default function NewApplication() {
               <div className="form-error">
                 <ErrorState
                   title="Unable to analyze job description"
-                  message={errorMessage}
+                  message={reusableAnalysis ? 'The job analysis was completed, but saving failed. Retry Save will not call the AI service again. ' + errorMessage : errorMessage}
                 />
               </div>
             )}
 
             <div className="form-actions">
               <Button type="submit" size="lg" disabled={isAnalyzing}>
-                {isAnalyzing ? 'Analyzing...' : 'Analyze Job'}
+                {reusableAnalysis ? 'Retry Save' : 'Analyze Job'}
               </Button>
             </div>
           </form>

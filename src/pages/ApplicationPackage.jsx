@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import useUnsavedChanges from '../hooks/useUnsavedChanges.js';
 import PageHeader from '../components/PageHeader.jsx';
 import Button from '../components/Button.jsx';
 import Card from '../components/Card.jsx';
@@ -10,12 +10,13 @@ import FormField from '../components/FormField.jsx';
 import GeneratedResume from '../components/GeneratedResume.jsx';
 import GeneratedCoverLetter from '../components/GeneratedCoverLetter.jsx';
 import ResumeEditor from '../components/ResumeEditor.jsx';
-import { loadProfile } from '../services/careerProfileStore.js';
+import { loadProfileRecord, profileRevision } from '../services/careerProfileStore.js';
 import {
   getApplication,
-  listApplications,
   updateApplication,
 } from '../services/applicationStore.js';
+import { applicationJobAnalysis, applicationPath } from '../services/applicationNavigation.js';
+import { documentNeedsRefresh, matchNeedsRefresh } from '../services/applicationFreshness.js';
 import { generateResume } from '../services/resumeApi.js';
 import { validateResumeAgainstProfile } from '../services/resumeTruthLock.js';
 import { generateCoverLetter } from '../services/coverLetterApi.js';
@@ -24,6 +25,10 @@ import {
   downloadResumePdf,
   downloadCoverLetterPdf,
 } from '../services/pdfExport.js';
+import {
+  getAttestedSkills,
+  mergeAttestedSkillsIntoResume,
+} from '../services/requirementReviewStore.js';
 
 const TONE_OPTIONS = [
   { value: 'professional', label: 'Professional' },
@@ -41,11 +46,11 @@ function cloneDeep(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-export default function ApplicationPackage() {
-  const location = useLocation();
-  const [searchParams] = useSearchParams();
-  const [application, setApplication] = useState(null);
-  const [profile, setProfile] = useState(null);
+export default function ApplicationPackage({ application, setApplication }) {
+  const [profileRecord, setProfileRecord] = useState(null);
+  const profile = profileRecord?.profile;
+  const revision = profileRevision(profileRecord);
+  const [loadError, setLoadError] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
   const [isGeneratingResume, setIsGeneratingResume] = useState(false);
@@ -66,52 +71,66 @@ export default function ApplicationPackage() {
   const [isExportingLetter, setIsExportingLetter] = useState(false);
 
   const [exportError, setExportError] = useState('');
-
-  const applicationId =
-    searchParams.get('applicationId') || location.state?.applicationId;
+  const [isSavingLetter, setIsSavingLetter] = useState(false);
+  const busy = isGeneratingResume || isGeneratingLetter || isSavingLetter || isExportingResume || isExportingLetter;
+  const resumeStale = documentNeedsRefresh(application, 'resume', revision);
+  const letterStale = documentNeedsRefresh(application, 'letter', revision);
+  const matchStale = matchNeedsRefresh(application, revision);
+  useUnsavedChanges(isEditingResume || isEditingLetter);
 
   useEffect(() => {
     let mounted = true;
+    loadProfileRecord().then((record) => {
+      if (mounted) setProfileRecord(record);
+    }).catch(() => {
+      if (mounted) setLoadError('Could not load your saved Career Profile. Reopen this application and try again.');
+    }).finally(() => { if (mounted) setIsLoading(false); });
+    return () => { mounted = false; };
+  }, []);
 
-    async function load() {
-      try {
-        const [profileResult, applications] = await Promise.all([
-          loadProfile(),
-          listApplications(),
-        ]);
-
-        if (!mounted) return;
-
-        setProfile(profileResult || null);
-
-        let target = null;
-        if (applicationId) {
-          try {
-            target = await getApplication(applicationId);
-          } catch {
-            target = null;
-          }
-        }
-        if (!target && applications.length > 0) {
-          target = applications[0];
-        }
-
-        if (mounted) setApplication(target || null);
-      } catch (err) {
-        console.warn('Failed to load application package data:', err);
-      } finally {
-        if (mounted) setIsLoading(false);
-      }
+  async function checkCurrentInputs() {
+    const latest = await getApplication(application.id);
+    if ((latest.revision ?? 0) !== (application.revision ?? 0)) {
+      throw new Error('This application changed in another tab. Reopen it from your Dashboard.');
     }
+    const latestProfile = await loadProfileRecord();
+    if (profileRevision(latestProfile) !== revision) {
+      throw new Error('Your Career Profile has changed. Reopen this application and run Match Analysis again.');
+    }
+  }
 
-    load();
-    return () => {
-      mounted = false;
-    };
-  }, [applicationId]);
+  async function saveApplicationPatch(patch) {
+    const saved = await updateApplication(application.id, patch, {
+      expectedRevision: application.revision ?? 0,
+    });
+    setApplication(saved);
+  }
+
+  async function approveReviewedCopy(kind) {
+    if (busy || isEditingResume || isEditingLetter || matchStale) return;
+    const field = kind === 'resume' ? 'generatedResume' : 'coverLetter';
+    if (!application[field]) return;
+    if (!window.confirm('I have personally reviewed this saved document, corrected any inaccurate claims, and confirm all content is truthful, including any previously confirmed skills. This is my own approval, not AI verification. Save it as a user-reviewed version?')) return;
+    if (kind === 'resume') setIsGeneratingResume(true);
+    else setIsSavingLetter(true);
+    setExportError('');
+    try {
+      await checkCurrentInputs();
+      await saveApplicationPatch({
+        [field]: { ...application[field], userEdited: true, userReviewed: true },
+        [kind === 'resume' ? 'resumeNeedsReview' : 'letterNeedsReview']: false,
+        [kind === 'resume' ? 'resumeProfileRevision' : 'letterProfileRevision']: revision,
+      });
+    } catch (error) {
+      setExportError(error.message || 'Could not save your review.');
+    } finally {
+      setIsGeneratingResume(false);
+      setIsSavingLetter(false);
+    }
+  }
 
   async function handleGenerateResume() {
-    if (!profile || !application) return;
+    if (!profile || busy || matchStale || isEditingResume || isEditingLetter) return;
 
     const hadEdits = Boolean(application.generatedResume?.userEdited);
     if (hadEdits) {
@@ -126,28 +145,35 @@ export default function ApplicationPackage() {
     setResumeViolations([]);
 
     try {
+      await checkCurrentInputs();
+      const attestedSkills = getAttestedSkills(
+        application.matchAnalysis,
+        application.requirementReviews,
+      );
+
       const rawResume = await generateResume({
         profile,
-        jobAnalysis: application.jobAnalysis,
+        jobAnalysis: applicationJobAnalysis(application),
         matchAnalysis: application.matchAnalysis || null,
+        userAttestedSkills: attestedSkills,
       });
 
+      const augmentedRaw = mergeAttestedSkillsIntoResume(rawResume, attestedSkills);
+
       const { resume: validatedResume, violations: found } =
-        validateResumeAgainstProfile(profile, rawResume, {
+        validateResumeAgainstProfile(profile, augmentedRaw, {
           referencesIncluded: Boolean(application.generatedResume?.referencesIncluded),
+          userAttestedSkills: attestedSkills,
         });
 
       setResumeViolations(found);
 
-      try {
-        await updateApplication(application.id, {
-          generatedResume: validatedResume,
-        });
-      } catch (persistError) {
-        console.warn('Could not save generated resume:', persistError);
-      }
-
-      setApplication({ ...application, generatedResume: validatedResume });
+      await checkCurrentInputs();
+      await saveApplicationPatch({
+        generatedResume: validatedResume,
+        resumeNeedsReview: false,
+        resumeProfileRevision: revision,
+      });
     } catch (err) {
       console.error('Resume generation error:', err);
       setResumeError(err.message || 'Could not generate resume. Please try again.');
@@ -165,25 +191,21 @@ export default function ApplicationPackage() {
   }
 
   async function handleSaveResume() {
-    if (!resumeDraft || !application) return;
+    if (!resumeDraft || busy) return;
 
     setIsGeneratingResume(true);
     setResumeSaveError('');
 
-    const toSave = {
-      ...resumeDraft,
-      userEdited: true,
-    };
+    const toSave = { ...resumeDraft, userEdited: true, userReviewed: false };
 
     try {
-      await updateApplication(application.id, { generatedResume: toSave });
-      setApplication({ ...application, generatedResume: toSave });
+      await saveApplicationPatch({ generatedResume: toSave });
       setIsEditingResume(false);
       setResumeDraft(null);
     } catch (err) {
       console.error('Save resume error:', err);
       setResumeSaveError(
-        'Could not save your edits. Your changes are preserved in this browser session — try saving again.',
+        (err.message || 'Could not save your edits.') + ' Your draft is still open.',
       );
     } finally {
       setIsGeneratingResume(false);
@@ -191,18 +213,18 @@ export default function ApplicationPackage() {
   }
 
   function handleCancelEditResume() {
+    if (!window.confirm('Discard unsaved resume edits?')) return;
     setIsEditingResume(false);
     setResumeDraft(null);
     setResumeSaveError('');
   }
 
   async function handleDownloadResume() {
-    if (!application?.generatedResume) return;
-
+    if (!application?.generatedResume || busy || resumeStale) return;
     setIsExportingResume(true);
     setExportError('');
-
     try {
+      await checkCurrentInputs();
       await downloadResumePdf({
         resume: application.generatedResume,
         profile,
@@ -211,66 +233,55 @@ export default function ApplicationPackage() {
       });
     } catch (err) {
       console.error('Resume export error:', err);
-      setExportError(
-        err.message || 'Could not generate resume PDF. Please try again.',
-      );
+      setExportError(err.message || 'Could not generate resume PDF.');
     } finally {
       setIsExportingResume(false);
     }
   }
 
   async function handleGenerateLetter() {
-    if (!profile || !application) return;
-
+    if (!profile || busy || matchStale || isEditingResume || isEditingLetter) return;
+    if (application.coverLetter && !window.confirm('Regenerating replaces the current cover letter, including any edits. Continue?')) return;
     setIsGeneratingLetter(true);
     setLetterError('');
     setLetterViolations([]);
-
     try {
+      await checkCurrentInputs();
       const rawLetter = await generateCoverLetter({
         profile,
-        jobAnalysis: application.jobAnalysis,
+        jobAnalysis: applicationJobAnalysis(application),
         matchAnalysis: application.matchAnalysis || null,
         company: application.company,
         jobTitle: application.jobTitle,
         tone: letterTone,
         length: letterLength,
       });
-
       const { coverLetter: validatedLetter, violations: found } =
         validateCoverLetterAgainstProfile(profile, rawLetter, {
           company: application.company,
           jobTitle: application.jobTitle,
         });
-
       setLetterViolations(found);
-
-      try {
-        await updateApplication(application.id, {
-          coverLetter: validatedLetter,
-        });
-      } catch (persistError) {
-        console.warn('Could not save generated cover letter:', persistError);
-      }
-
-      setApplication({ ...application, coverLetter: validatedLetter });
+      await checkCurrentInputs();
+      await saveApplicationPatch({
+        coverLetter: validatedLetter,
+        letterNeedsReview: false,
+        letterProfileRevision: revision,
+      });
     } catch (err) {
       console.error('Cover letter generation error:', err);
-      setLetterError(
-        err.message || 'Could not generate cover letter. Please try again.',
-      );
+      setLetterError(err.message || 'Could not generate cover letter.');
     } finally {
       setIsGeneratingLetter(false);
     }
   }
 
   async function handleDownloadLetter() {
-    if (!application?.coverLetter) return;
-
+    if (!application?.coverLetter || busy || letterStale) return;
     setIsExportingLetter(true);
     setExportError('');
-
     try {
+      await checkCurrentInputs();
       await downloadCoverLetterPdf({
         coverLetter: application.coverLetter,
         company: application.company,
@@ -278,9 +289,7 @@ export default function ApplicationPackage() {
       });
     } catch (err) {
       console.error('Cover letter export error:', err);
-      setExportError(
-        err.message || 'Could not generate cover letter PDF. Please try again.',
-      );
+      setExportError(err.message || 'Could not generate cover letter PDF.');
     } finally {
       setIsExportingLetter(false);
     }
@@ -300,29 +309,33 @@ export default function ApplicationPackage() {
   }
 
   async function handleSaveLetter() {
-    if (!letterDraft || !application) return;
-
+    if (!letterDraft || busy) return;
+    setIsSavingLetter(true);
+    setLetterError('');
     const updated = {
+      ...application.coverLetter,
       schemaVersion: 1,
+      userEdited: true,
+      userReviewed: false,
       greeting: letterDraft.greeting,
       opening: letterDraft.opening,
       body: letterDraft.body.filter(Boolean),
       closing: letterDraft.closing,
       signoff: letterDraft.signoff,
     };
-
     try {
-      await updateApplication(application.id, { coverLetter: updated });
-    } catch (persistError) {
-      console.warn('Could not save edited cover letter:', persistError);
+      await saveApplicationPatch({ coverLetter: updated });
+      setIsEditingLetter(false);
+      setLetterDraft(null);
+    } catch (error) {
+      setLetterError(error.message || 'Could not save your cover letter. Your draft is still open.');
+    } finally {
+      setIsSavingLetter(false);
     }
-
-    setApplication({ ...application, coverLetter: updated });
-    setIsEditingLetter(false);
-    setLetterDraft(null);
   }
 
   function handleCancelEdit() {
+    if (!window.confirm('Discard unsaved cover letter edits?')) return;
     setIsEditingLetter(false);
     setLetterDraft(null);
   }
@@ -347,22 +360,7 @@ export default function ApplicationPackage() {
     );
   }
 
-  if (!application) {
-    return (
-      <div>
-        <PageHeader
-          title="Application Package"
-          description="Generate a tailored resume and cover letter."
-        />
-        <EmptyState
-          title="No application available"
-          description="Create an application and analyze a job description first."
-          actionLabel="Create Application"
-          actionTo="/new-application"
-        />
-      </div>
-    );
-  }
+  if (loadError) return <ErrorState title="Unable to load Career Profile" message={loadError} />;
 
   if (!profile) {
     return (
@@ -400,7 +398,17 @@ export default function ApplicationPackage() {
       <PageHeader
         title="Application Package"
         description={`${application.jobTitle} at ${application.company}`}
+        actions={<Button variant="secondary" to={applicationPath('job', application.id)}>Job Analysis</Button>}
       />
+      {matchStale && (
+        <Card><p role="alert">This match was created before revision tracking or your Career Profile has changed. Re-run the match before generating documents.</p>
+          <Button to={applicationPath('job', application.id)}>Refresh Match</Button></Card>
+      )}
+      {(resumeStale || letterStale) && (
+        <Card><p role="alert">One or more saved documents is outdated or predates revision tracking. Your old content is preserved. Regenerate, or edit and explicitly approve a truthful user-reviewed copy after refreshing the match, before exporting.</p></Card>
+      )}
+
+      <p className="letter-preferences-hint">Generating documents sends relevant Career Profile and job information to the AI provider. Private reference contacts and direct contact fields are excluded from generation requests. Always review candidate claims before submitting.</p>
 
       {exportError && (
         <div className="profile-status">
@@ -415,19 +423,20 @@ export default function ApplicationPackage() {
             <div className="button-row">
               {resume && (
                 <>
-                  <Button variant="secondary" onClick={handleStartEditResume}>
+                  {resumeStale && !matchStale && <Button variant="secondary" disabled={busy || isEditingLetter} onClick={() => approveReviewedCopy('resume')}>Approve Reviewed Copy</Button>}
+                  <Button variant="secondary" onClick={handleStartEditResume} disabled={busy || isEditingLetter}>
                     Edit
                   </Button>
                   <Button
                     variant="secondary"
                     onClick={handleDownloadResume}
-                    disabled={isExportingResume}
+                    disabled={busy || resumeStale || isEditingLetter}
                   >
                     {isExportingResume ? 'Preparing PDF...' : 'Download Resume PDF'}
                   </Button>
                 </>
               )}
-              <Button onClick={handleGenerateResume} disabled={isGeneratingResume}>
+              <Button onClick={handleGenerateResume} disabled={busy || matchStale || isEditingLetter}>
                 {isGeneratingResume
                   ? 'Generating...'
                   : resume
@@ -467,7 +476,7 @@ export default function ApplicationPackage() {
           <EmptyState
             title="No tailored resume yet"
             description="Click Generate Resume to create a tailored resume from your Career Profile and this job analysis."
-            actionLabel="Generate Resume"
+            actionLabel={busy || matchStale || isEditingLetter ? undefined : "Generate Resume"}
             onAction={handleGenerateResume}
           />
         )}
@@ -478,8 +487,7 @@ export default function ApplicationPackage() {
               <div className="profile-status">
                 <Card>
                   <p>
-                    This resume has been manually edited. Content is not
-                    re-verified against your Career Profile after editing.
+                    This resume contains user-edited or explicitly user-reviewed content. These claims are not independently verified by Fesa.
                   </p>
                 </Card>
               </div>
@@ -498,16 +506,16 @@ export default function ApplicationPackage() {
             )}
             <ResumeEditor resume={resumeDraft} onChange={setResumeDraft} />
             <div className="button-row">
-              <Button onClick={handleSaveResume} disabled={isGeneratingResume}>
+              <Button onClick={handleSaveResume} disabled={busy}>
                 {isGeneratingResume ? 'Saving...' : 'Save'}
               </Button>
-              <Button variant="secondary" onClick={handleCancelEditResume}>
+              <Button variant="secondary" onClick={handleCancelEditResume} disabled={busy}>
                 Cancel
               </Button>
             </div>
             <p className="letter-preferences-hint">
-              Saved edits are marked as user-edited and are not re-verified against
-              your Career Profile.
+              Saved edits are marked as user-edited and are not re-verified
+              against your Career Profile.
             </p>
           </Card>
         )}
@@ -520,13 +528,14 @@ export default function ApplicationPackage() {
             <div className="button-row">
               {letter && (
                 <>
-                  <Button variant="secondary" onClick={handleEditLetter}>
+                  {letterStale && !matchStale && <Button variant="secondary" disabled={busy || isEditingResume} onClick={() => approveReviewedCopy('letter')}>Approve Reviewed Copy</Button>}
+                  <Button variant="secondary" onClick={handleEditLetter} disabled={busy || isEditingResume}>
                     Edit
                   </Button>
                   <Button
                     variant="secondary"
                     onClick={handleDownloadLetter}
-                    disabled={isExportingLetter}
+                    disabled={busy || letterStale || isEditingResume}
                   >
                     {isExportingLetter
                       ? 'Preparing PDF...'
@@ -536,7 +545,7 @@ export default function ApplicationPackage() {
               )}
               <Button
                 onClick={handleGenerateLetter}
-                disabled={isGeneratingLetter}
+                disabled={busy || matchStale || isEditingResume}
               >
                 {isGeneratingLetter
                   ? 'Generating...'
@@ -589,7 +598,7 @@ export default function ApplicationPackage() {
         {letterError && (
           <div className="profile-status">
             <ErrorState
-              title="Cover letter generation failed"
+              title="Cover letter operation failed"
               message={letterError}
             />
           </div>
@@ -618,13 +627,16 @@ export default function ApplicationPackage() {
           <EmptyState
             title="No cover letter yet"
             description="Choose a tone and length, then click Generate Cover Letter."
-            actionLabel="Generate Cover Letter"
+            actionLabel={busy || matchStale || isEditingResume ? undefined : "Generate Cover Letter"}
             onAction={handleGenerateLetter}
           />
         )}
 
         {!isGeneratingLetter && letter && !isEditingLetter && (
-          <GeneratedCoverLetter letter={letter} />
+          <>
+            {letter.userEdited && <p>This letter contains user-edited or user-reviewed content, not independently verified claims.</p>}
+            <GeneratedCoverLetter letter={letter} />
+          </>
         )}
 
         {isEditingLetter && letterDraft && (
@@ -682,8 +694,8 @@ export default function ApplicationPackage() {
             </FormField>
 
             <div className="button-row">
-              <Button onClick={handleSaveLetter}>Save</Button>
-              <Button variant="secondary" onClick={handleCancelEdit}>
+              <Button onClick={handleSaveLetter} disabled={busy}>{isSavingLetter ? "Saving…" : "Save"}</Button>
+              <Button variant="secondary" onClick={handleCancelEdit} disabled={busy}>
                 Cancel
               </Button>
             </div>

@@ -23,6 +23,12 @@ export function openDatabase() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
+      let blocked = false;
+      request.onblocked = () => {
+        blocked = true;
+        dbPromise = null;
+        reject(new Error('Local storage upgrade is blocked. Close other Fesa tabs and retry.'));
+      };
 
       request.onupgradeneeded = (event) => {
         const db = event.target.result;
@@ -45,9 +51,18 @@ export function openDatabase() {
         }
       };
 
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        if (blocked) { db.close(); return; }
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        db.onclose = () => { dbPromise = null; };
+        resolve(db);
+      };
       request.onerror = () => {
-        dbPromise = null;
+        if (!blocked) dbPromise = null;
         reject(request.error || new Error('Failed to open FesaDB.'));
       };
     });
@@ -67,11 +82,7 @@ export function runTransaction(storeName, mode, operation) {
         try {
           const request = operation(store);
 
-          if (request && typeof request.onsuccess === 'function') {
-            request.onsuccess = () => {
-              result = request.result;
-            };
-          } else if (request) {
+          if (request) {
             request.onsuccess = () => {
               result = request.result;
             };
@@ -83,8 +94,44 @@ export function runTransaction(storeName, mode, operation) {
           transaction.onabort = () =>
             reject(transaction.error || new Error('IndexedDB transaction aborted.'));
         } catch (error) {
+          transaction.abort();
           reject(error);
         }
       }),
   );
+}
+
+// Keep a read/modify/write in the same IndexedDB transaction so concurrent
+// writers cannot accidentally replace another writer's unrelated changes.
+export async function mutateRecord(storeName, id, mutate) {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    let updated;
+    let failure;
+    tx.oncomplete = () => resolve(updated);
+    tx.onabort = () => reject(failure || tx.error || new Error('Could not save data.'));
+    tx.onerror = () => { /* The transaction abort handler reports the error. */ };
+    const request = store.get(id);
+    request.onsuccess = () => {
+      try {
+        updated = mutate(request.result);
+        store.put(updated);
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
+    };
+  });
+}
+
+export async function clearLocalData() {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(Object.values(STORES), 'readwrite');
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error || new Error('Could not delete local data.'));
+    for (const name of Object.values(STORES)) tx.objectStore(name).clear();
+  });
 }

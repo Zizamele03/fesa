@@ -1,4 +1,5 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom';
+import SavedApplicationRoute from './components/SavedApplicationRoute.jsx';
 import AppShell from './components/AppShell.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import CareerProfile from './pages/CareerProfile.jsx';
@@ -8,23 +9,24 @@ import ApplicationPackage from './pages/ApplicationPackage.jsx';
 import MatchAnalysis from './pages/MatchAnalysis.jsx';
 import './App.css';
 
-function App() {
-  return (
-    <BrowserRouter>
-      <Routes>
-        <Route element={<AppShell />}>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/career-profile" element={<CareerProfile />} />
-          <Route path="/new-application" element={<NewApplication />} />
-          <Route path="/job-analysis" element={<JobAnalysis />} />
-          <Route path="/match-analysis" element={<MatchAnalysis />} />
-          <Route path="/application-package" element={<ApplicationPackage />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
-  );
-}
+// The existing URLs are unchanged. A data router also provides navigation
+// blocking so unsaved document drafts are not silently discarded.
+const router = createBrowserRouter([
+  {
+    element: <AppShell />,
+    children: [
+      { path: '/', element: <Navigate to="/dashboard" replace /> },
+      { path: '/dashboard', element: <Dashboard /> },
+      { path: '/career-profile', element: <CareerProfile /> },
+      { path: '/new-application', element: <NewApplication /> },
+      { path: '/job-analysis', element: <SavedApplicationRoute page={JobAnalysis} /> },
+      { path: '/match-analysis', element: <SavedApplicationRoute page={MatchAnalysis} /> },
+      { path: '/application-package', element: <SavedApplicationRoute page={ApplicationPackage} /> },
+      { path: '*', element: <Navigate to="/dashboard" replace /> },
+    ],
+  },
+]);
 
-export default App;
+export default function App() {
+  return <RouterProvider router={router} />;
+}

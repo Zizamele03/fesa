@@ -1,4 +1,4 @@
-import { runTransaction, STORES } from './indexedDb.js';
+import { mutateRecord, runTransaction, STORES } from './indexedDb.js';
 
 function generateId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -23,6 +23,7 @@ export async function createApplication({
     jobTitle: jobTitle || '',
     jobDescription: jobDescription || '',
     jobAnalysis,
+    revision: 0,
     createdAt: now,
     updatedAt: now,
   };
@@ -56,21 +57,26 @@ export async function getApplication(id) {
   return record;
 }
 
-export async function updateApplication(id, updates) {
-  const existing = await getApplication(id);
-
-  const updatedRecord = {
+export function applyApplicationPatch(existing, id, updates, expectedRevision) {
+  if (!existing || existing.id !== id) throw new Error('Application not found.');
+  const revision = existing.revision ?? 0;
+  if (expectedRevision !== undefined && revision !== expectedRevision) {
+    throw new Error('This application changed in another tab or window. Reopen it before saving.');
+  }
+  return {
     ...existing,
     ...updates,
     id,
+    createdAt: existing.createdAt,
     updatedAt: new Date().toISOString(),
+    revision: revision + 1,
   };
+}
 
-  await runTransaction(STORES.APPLICATIONS, 'readwrite', (store) =>
-    store.put(updatedRecord),
+export async function updateApplication(id, updates, { expectedRevision } = {}) {
+  return mutateRecord(STORES.APPLICATIONS, id, (existing) =>
+    applyApplicationPatch(existing, id, updates, expectedRevision),
   );
-
-  return updatedRecord;
 }
 
 export async function deleteApplication(id) {

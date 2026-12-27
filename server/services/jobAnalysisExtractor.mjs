@@ -113,33 +113,20 @@ export async function extractJobAnalysis({ company, title, jobDescription }) {
     { role: 'user', content: buildUserMessage({ company, title, jobDescription }) },
   ];
 
-  let rawContent;
-
-  try {
-    rawContent = await chatCompletion({ messages });
-  } catch (error) {
-    console.error('AI provider error:', error.message || error);
-    throw new Error('Failed to contact the AI provider.');
-  }
+  const rawContent = await chatCompletion({ messages });
 
   let parsed;
 
   try {
     parsed = extractJsonObject(rawContent);
-  } catch (error) {
-    console.error(
-      'AI returned invalid JSON. Response length:',
-      rawContent.length,
-      'Parse error:',
-      error.message || error,
-    );
+  } catch {
     throw new Error('AI returned invalid analysis data.');
   }
 
   try {
-    return normalizeJobAnalysis(parsed);
-  } catch (error) {
-    console.error('Job analysis validation error:', error.message || error);
+    const analysis = normalizeJobAnalysis(parsed);
+    return { ...analysis, job: { ...analysis.job, company, title } };
+  } catch {
     throw new Error('AI analysis data failed validation.');
   }
 }

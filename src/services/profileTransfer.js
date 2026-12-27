@@ -29,6 +29,7 @@ export async function importProfileFromFile(file) {
     throw new Error('Please choose a JSON file to import.');
   }
 
+  if (file.size > 2 * 1024 * 1024) throw new Error('Profile backup is larger than 2 MB.');
   const text = await file.text();
 
   let parsed;

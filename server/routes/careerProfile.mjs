@@ -1,4 +1,5 @@
 import express from 'express';
+import { sendAiRouteError } from '../utils/aiRouteError.mjs';
 import { extractCareerProfile } from '../services/careerProfileExtractor.mjs';
 import { validateResumeText } from '../utils/schemaValidator.mjs';
 
@@ -23,12 +24,7 @@ router.post('/extract', async (req, res) => {
       profile,
     });
   } catch (error) {
-    // Do not log raw resume text or full profile.
-    console.error('Extraction route error:', error.message || error);
-    return res.status(500).json({
-      success: false,
-      error: 'We could not build your Career Profile. Please try again.',
-    });
+    return sendAiRouteError(res, error, 'We could not build your Career Profile. Please try again.');
   }
 });
 

@@ -3,6 +3,7 @@ export async function fetchAiMatchSuggestions({ requirements, evidence }) {
   try {
     response = await fetch('/api/match/suggest-relationships', {
       method: 'POST',
+      signal: AbortSignal.timeout(135000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ requirements, evidence }),
     });

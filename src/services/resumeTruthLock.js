@@ -34,7 +34,6 @@ function buildProjectSourceText(project) {
 function findProfileExperience(profile, company, position) {
   const normCompany = normalizeText(company);
   const normPosition = normalizeText(position);
-
   return (profile.experience || []).find((job) => {
     const jobCompany = normalizeText(job.company);
     const jobPosition = normalizeText(job.position);
@@ -88,7 +87,7 @@ function findProfileAchievement(profile, title) {
   });
 }
 
-function buildCombinedSourceText(profile) {
+function buildCombinedSourceText(profile, userAttestedSkills) {
   return [
     profile.professionalSummary,
     ...(profile.experience || []).map((j) => buildExperienceSourceText(j)),
@@ -100,28 +99,23 @@ function buildCombinedSourceText(profile) {
       Array.isArray(list) ? list : [],
     ),
     ...(profile.certifications || []).map((c) => `${c.name || ''} ${c.issuer || ''}`),
+    // User-attested skills are legitimate inputs to a summary (the user said
+    // they have them). They may NOT be used to fabricate experience entries.
+    ...(userAttestedSkills || []).map((s) =>
+      typeof s === 'string' ? s : s.skill || '',
+    ),
   ]
     .filter(Boolean)
     .join(' ');
 }
 
-/**
- * Validate a summary per sentence. Keeps supported sentences. Drops only the
- * offending ones. If the AI summary is missing or fully stripped, falls back
- * to the profile's own professionalSummary (already trusted user data).
- *
- * Returns { summary: string, violations: [] }.
- */
-function validateSummary(resume, profile, knownEntities) {
+function validateSummary(resume, profile, knownEntities, userAttestedSkills) {
   const violations = [];
-  const combinedSource = buildCombinedSourceText(profile);
-
+  const combinedSource = buildCombinedSourceText(profile, userAttestedSkills);
   const rawSummary =
     typeof resume.summary === 'string' ? resume.summary.trim() : '';
 
   if (!rawSummary) {
-    // Fallback: use the user's own professionalSummary (already in the profile,
-    // therefore already trusted).
     if (profile.professionalSummary && profile.professionalSummary.trim()) {
       return { summary: profile.professionalSummary.trim(), violations };
     }
@@ -137,29 +131,21 @@ function validateSummary(resume, profile, knownEntities) {
       combinedSource,
       knownEntities,
     );
-    if (supported) {
-      validSentences.push(sentence);
-    } else {
+    if (supported) validSentences.push(sentence);
+    else
       violations.push({
         field: 'summary',
         claim: sentence,
         reason: `Removed summary sentence with unsupported terms: ${missing.join(', ')}`,
       });
-    }
   }
 
   const result = validSentences.join(' ').trim();
+  if (result) return { summary: result, violations };
 
-  if (result) {
-    return { summary: result, violations };
-  }
-
-  // All sentences were stripped. Fall back to the profile's own summary if it
-  // exists; otherwise leave the summary empty and let the user write their own.
   if (profile.professionalSummary && profile.professionalSummary.trim()) {
     return { summary: profile.professionalSummary.trim(), violations };
   }
-
   return { summary: '', violations };
 }
 
@@ -171,10 +157,27 @@ export function validateResumeAgainstProfile(profile, resume, options = {}) {
     throw new Error('Resume is required for truth validation.');
   }
 
-  const knownEntities = collectKnownEntities(profile);
-  const profileSkills = getCanonicalSkillSet(profile);
-  const violations = [];
+  const userAttestedSkills = Array.isArray(options.userAttestedSkills)
+    ? options.userAttestedSkills
+    : [];
 
+  const attestedCanonicalSet = new Set(
+    userAttestedSkills
+      .map((s) => canonicalizeSkill(typeof s === 'string' ? s : s.skill))
+      .filter(Boolean),
+  );
+
+  const knownEntities = collectKnownEntities(profile);
+  // Attested skills are valid summary terms.
+  for (const s of userAttestedSkills) {
+    const skill = typeof s === 'string' ? s : s.skill;
+    if (skill && skill.length >= 3) knownEntities.add(skill.toLowerCase());
+  }
+
+  const profileSkills = getCanonicalSkillSet(profile);
+  const combinedSkills = new Set([...profileSkills, ...attestedCanonicalSet]);
+
+  const violations = [];
   const validated = {
     schemaVersion: 1,
     contact: {},
@@ -202,23 +205,22 @@ export function validateResumeAgainstProfile(profile, resume, options = {}) {
     ].filter(Boolean),
   };
 
-  // Summary (per-sentence validation with profile fallback)
-  const summaryResult = validateSummary(resume, profile, knownEntities);
+  const summaryResult = validateSummary(resume, profile, knownEntities, userAttestedSkills);
   validated.summary = summaryResult.summary;
   violations.push(...summaryResult.violations);
 
-  // Skills
+  // Skills — accept both profile evidence AND user-attested skills.
   for (const group of resume.skillGroups || []) {
     const validItems = [];
     for (const item of group.items || []) {
       const canonical = canonicalizeSkill(item);
-      if (profileSkills.has(canonical)) {
+      if (combinedSkills.has(canonical)) {
         validItems.push(item);
       } else {
         violations.push({
           field: `skillGroups.${group.label}`,
           claim: item,
-          reason: 'Skill is not present in Career Profile.',
+          reason: 'Skill is not present in Career Profile or user-attested skills.',
         });
       }
     }
@@ -227,7 +229,7 @@ export function validateResumeAgainstProfile(profile, resume, options = {}) {
     }
   }
 
-  // Experience
+  // Experience — STRICT. No user-attestation relaxation here.
   for (const job of resume.experience || []) {
     const source = findProfileExperience(profile, job.company, job.position);
     if (!source) {
@@ -247,25 +249,22 @@ export function validateResumeAgainstProfile(profile, resume, options = {}) {
         sourceText,
         knownEntities,
       );
-      if (supported) {
-        validBullets.push(bullet);
-      } else {
+      if (supported) validBullets.push(bullet);
+      else
         violations.push({
           field: `experience.${job.company}.bullets`,
           claim: bullet,
           reason: `Bullet introduced unsupported terms: ${missing.join(', ')}`,
         });
-      }
     }
 
     if (
       validBullets.length === 0 &&
       (source.description || source.responsibilities?.length)
     ) {
-      const fallback = [
-        source.description,
-        ...(source.responsibilities || []),
-      ].filter(Boolean);
+      const fallback = [source.description, ...(source.responsibilities || [])].filter(
+        Boolean,
+      );
       validBullets.push(...fallback);
     }
 
@@ -278,7 +277,6 @@ export function validateResumeAgainstProfile(profile, resume, options = {}) {
     });
   }
 
-  // Projects
   for (const project of resume.projects || []) {
     const source = findProfileProject(profile, project.name);
     if (!source) {
@@ -289,7 +287,6 @@ export function validateResumeAgainstProfile(profile, resume, options = {}) {
       });
       continue;
     }
-
     const sourceText = buildProjectSourceText(source);
     let description = project.description || source.description || '';
     if (description) {
@@ -300,7 +297,6 @@ export function validateResumeAgainstProfile(profile, resume, options = {}) {
       );
       if (!supported) description = source.description || '';
     }
-
     validated.projects.push({
       name: source.name,
       description,
@@ -309,7 +305,6 @@ export function validateResumeAgainstProfile(profile, resume, options = {}) {
     });
   }
 
-  // Education
   for (const edu of resume.education || []) {
     const source = findProfileEducation(profile, edu.institution, edu.qualification);
     if (!source) {
@@ -330,7 +325,6 @@ export function validateResumeAgainstProfile(profile, resume, options = {}) {
     });
   }
 
-  // Certifications
   for (const cert of resume.certifications || []) {
     const source = findProfileCertification(profile, cert.name);
     if (!source) {
@@ -350,7 +344,6 @@ export function validateResumeAgainstProfile(profile, resume, options = {}) {
     });
   }
 
-  // Achievements
   for (const achievement of resume.achievements || []) {
     const source = findProfileAchievement(profile, achievement.title);
     if (!source) {
@@ -368,8 +361,6 @@ export function validateResumeAgainstProfile(profile, resume, options = {}) {
     });
   }
 
-  // References — copied from profile, never from AI. Preserve previous
-  // referencesIncluded flag if present; otherwise default false.
   const profileReferences = Array.isArray(profile.references) ? profile.references : [];
   if (profileReferences.length > 0) {
     validated.references = profileReferences.map((r) => ({
@@ -382,9 +373,6 @@ export function validateResumeAgainstProfile(profile, resume, options = {}) {
       notes: r.notes || '',
     }));
     validated.referencesIncluded = Boolean(options.referencesIncluded);
-  } else {
-    validated.references = [];
-    validated.referencesIncluded = false;
   }
 
   validated.userEdited = Boolean(options.userEdited);

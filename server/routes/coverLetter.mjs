@@ -1,4 +1,5 @@
 import express from 'express';
+import { sendAiRouteError } from '../utils/aiRouteError.mjs';
 import { generateCoverLetter } from '../services/coverLetterGenerator.mjs';
 import { validateCoverLetterRequest } from '../utils/coverLetterValidator.mjs';
 
@@ -16,7 +17,7 @@ router.post('/generate', async (req, res) => {
       });
     }
 
-    const payloadSize = JSON.stringify(req.body || {}).length;
+    const payloadSize = Buffer.byteLength(JSON.stringify(req.body || {}), 'utf8');
     if (payloadSize > MAX_PAYLOAD_BYTES) {
       return res.status(413).json({
         success: false,
@@ -31,28 +32,7 @@ router.post('/generate', async (req, res) => {
       coverLetter,
     });
   } catch (error) {
-    console.error('Cover letter route error:', error.message || error);
-
-    if (error.status === 503 || error.status === 429) {
-      return res.status(503).json({
-        success: false,
-        error: 'The AI service is currently busy. Please wait a moment and try again.',
-        retryable: true,
-      });
-    }
-
-    if (error.status === 504 || error.status === 500) {
-      return res.status(504).json({
-        success: false,
-        error: 'The AI service is temporarily unavailable. Please try again in a moment.',
-        retryable: true,
-      });
-    }
-
-    return res.status(500).json({
-      success: false,
-      error: 'We could not generate your cover letter. Please try again.',
-    });
+    return sendAiRouteError(res, error, 'We could not generate your cover letter. Please try again.');
   }
 });
 

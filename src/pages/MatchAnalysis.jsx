@@ -1,9 +1,21 @@
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import useUnsavedChanges from '../hooks/useUnsavedChanges.js';
 import Button from '../components/Button.jsx';
 import Card from '../components/Card.jsx';
 import Badge from '../components/Badge.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import EmptyState from '../components/EmptyState.jsx';
+import ErrorState from '../components/ErrorState.jsx';
+import RequirementReviewModal from '../components/RequirementReviewModal.jsx';
+import { applicationJobAnalysis, applicationPath } from '../services/applicationNavigation.js';
+import { loadProfileRecord, profileRevision } from '../services/careerProfileStore.js';
+import { updateApplication } from '../services/applicationStore.js';
+import {
+  getRequirementId,
+  getReviewableRequirements,
+  pruneStaleReviews,
+} from '../services/requirementReviewStore.js';
 import './MatchAnalysis.css';
 
 function relationshipTone(relationship) {
@@ -24,7 +36,7 @@ function labelize(value) {
   return String(value || '').replace(/_/g, ' ').toLowerCase();
 }
 
-function RequirementItem({ item }) {
+function RequirementItem({ item, review }) {
   return (
     <div className="requirement-item">
       <div className="requirement-item-header">
@@ -43,6 +55,18 @@ function RequirementItem({ item }) {
             )}
             {item.category && <span>{item.category}</span>}
             {item.aiAssisted && <Badge tone="info">AI-assisted</Badge>}
+            {review?.decision === 'confirmed' && (
+              <Badge tone="success">You confirmed</Badge>
+            )}
+            {review?.decision === 'related' && (
+              <Badge tone="warning">You noted related experience</Badge>
+            )}
+            {review?.decision === 'skipped' && (
+              <Badge tone="neutral">You skipped</Badge>
+            )}
+            {review?.decision === 'unverified' && (
+              <Badge tone="neutral">You left unverified</Badge>
+            )}
           </div>
         </div>
         <span className="requirement-score">{item.score}%</span>
@@ -50,6 +74,12 @@ function RequirementItem({ item }) {
 
       {item.explanation && (
         <p className="requirement-explanation">{item.explanation}</p>
+      )}
+
+      {review?.context && (
+        <p className="requirement-explanation">
+          <em>Your context:</em> {review.context}
+        </p>
       )}
 
       {item.evidence?.length > 0 && (
@@ -67,17 +97,20 @@ function RequirementItem({ item }) {
   );
 }
 
-function RequirementList({ items, emptyText = 'Nothing to show.' }) {
+function RequirementList({ items, reviewsById = {}, emptyText = 'Nothing to show.' }) {
   if (!items || items.length === 0) {
     return <p className="section-empty">{emptyText}</p>;
   }
   return (
     <div className="match-list">
-      {items.map((item, index) => (
-        <Card key={`${item.requirement}-${index}`}>
-          <RequirementItem item={item} />
-        </Card>
-      ))}
+      {items.map((item, index) => {
+        const id = getRequirementId(item);
+        return (
+          <Card key={`${item.requirement}-${index}`}>
+            <RequirementItem item={item} review={reviewsById[id]} />
+          </Card>
+        );
+      })}
     </div>
   );
 }
@@ -132,12 +165,25 @@ function AiStatusBanner({ matchAnalysis }) {
   return null;
 }
 
-export default function MatchAnalysis() {
-  const location = useLocation();
+export default function MatchAnalysis({ application, setApplication }) {
   const navigate = useNavigate();
-  const matchAnalysis = location.state?.matchAnalysis;
-  const jobAnalysis = location.state?.jobAnalysis;
-  const applicationId = location.state?.applicationId;
+  const matchAnalysis = application.matchAnalysis;
+  const jobAnalysis = applicationJobAnalysis(application);
+  const applicationId = application.id;
+
+  const [isReviewOpen, setIsReviewOpen] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const reviews = application.requirementReviews || {};
+  const [isSavingReview, setIsSavingReview] = useState(false);
+  useUnsavedChanges(isReviewOpen);
+
+  const reviewableRequirements = useMemo(() => {
+    if (!matchAnalysis) return [];
+    return getReviewableRequirements(matchAnalysis).map((req) => ({
+      ...req,
+      id: getRequirementId(req),
+    }));
+  }, [matchAnalysis]);
 
   if (!matchAnalysis || !jobAnalysis) {
     return (
@@ -149,18 +195,66 @@ export default function MatchAnalysis() {
         <EmptyState
           title="No match analysis available"
           description="Run a match from the Job Analysis page first."
-          actionLabel="Create Application"
-          actionTo="/new-application"
+          actionLabel="Open Job Analysis"
+          actionTo={applicationPath('job', applicationId)}
         />
       </div>
     );
   }
 
   const handleGeneratePackage = () => {
-    const url = applicationId
-      ? `/application-package?applicationId=${applicationId}`
-      : '/application-package';
-    navigate(url);
+    navigate(applicationPath('documents', applicationId));
+  };
+
+  const handleSaveReview = async (draft) => {
+    if (!applicationId) {
+      setReviewError('Cannot save review without an application ID.');
+      return;
+    }
+
+    if (isSavingReview) return;
+    setIsSavingReview(true);
+    setReviewError('');
+    try {
+      if (application.matchProfileRevision !== profileRevision(await loadProfileRecord())) {
+        throw new Error('The Career Profile has changed or this match predates revision tracking. Re-run Job Analysis before reviewing skills.');
+      }
+      const existing = reviews;
+      const pruned = pruneStaleReviews(matchAnalysis, existing);
+
+      const merged = { ...pruned };
+      for (const req of reviewableRequirements) {
+        const d = draft[req.id];
+        if (d?.decision) {
+          merged[req.id] = {
+            decision: d.decision,
+            context: String(d.context || '').trim(),
+            reviewedAt: new Date().toISOString(),
+            snapshot: {
+              requirement: req.requirement,
+              importance: req.importance,
+              category: req.category,
+              status: req.status,
+              relationship: req.relationship,
+            },
+          };
+        }
+      }
+
+      const saved = await updateApplication(applicationId, {
+        requirementReviews: merged,
+        resumeNeedsReview: Boolean(application.generatedResume),
+        letterNeedsReview: Boolean(application.coverLetter),
+      }, { expectedRevision: application.revision ?? 0 });
+      setApplication(saved);
+      setIsReviewOpen(false);
+      setReviewError('');
+    } catch (err) {
+      console.error('Review save error:', err);
+      setReviewError(err.message || 'Could not save review. Please try again.');
+    } finally {
+      setIsSavingReview(false);
+    }
   };
 
   return (
@@ -169,11 +263,24 @@ export default function MatchAnalysis() {
         title="Match Analysis"
         description={`${jobAnalysis.job.title || 'Job'} at ${jobAnalysis.job.company || 'Company'}`}
         actions={
-          <Button onClick={handleGeneratePackage} size="lg">
-            Generate Application Package
-          </Button>
+          <div className="button-row">
+            {reviewableRequirements.length > 0 && applicationId && (
+              <Button variant="secondary" onClick={() => setIsReviewOpen(true)}>
+                Review Requirements ({reviewableRequirements.length})
+              </Button>
+            )}
+            <Button onClick={handleGeneratePackage} size="lg">
+              Generate Application Package
+            </Button>
+          </div>
         }
       />
+
+      {reviewError && (
+        <div className="profile-status">
+          <ErrorState title="Review save failed" message={reviewError} />
+        </div>
+      )}
 
       <AiStatusBanner matchAnalysis={matchAnalysis} />
 
@@ -206,41 +313,63 @@ export default function MatchAnalysis() {
 
       <div className="page-section">
         <h2>Strong Matches</h2>
-        <RequirementList items={matchAnalysis.strongMatches} />
+        <RequirementList items={matchAnalysis.strongMatches} reviewsById={reviews} />
       </div>
 
       <div className="page-section">
         <h2>Related &amp; Transferable</h2>
-        <RequirementList items={matchAnalysis.relatedOrTransferable || []} />
+        <RequirementList
+          items={matchAnalysis.relatedOrTransferable || []}
+          reviewsById={reviews}
+        />
       </div>
 
       <div className="page-section">
         <h2>All Requirements</h2>
-        <RequirementList items={matchAnalysis.requirements} />
+        <RequirementList items={matchAnalysis.requirements} reviewsById={reviews} />
       </div>
 
       <div className="analysis-grid">
         <Card>
           <h2>Missing Requirements</h2>
-          <RequirementList items={matchAnalysis.missingRequirements} />
+          <RequirementList
+            items={matchAnalysis.missingRequirements}
+            reviewsById={reviews}
+          />
         </Card>
 
         <Card>
           <h2>Partial Matches</h2>
-          <RequirementList items={matchAnalysis.partialMatches} />
+          <RequirementList
+            items={matchAnalysis.partialMatches}
+            reviewsById={reviews}
+          />
         </Card>
       </div>
 
       <div className="page-section">
         <h2>Unverified Requirements</h2>
-        <RequirementList items={matchAnalysis.unverifiedRequirements} />
+        <RequirementList
+          items={matchAnalysis.unverifiedRequirements}
+          reviewsById={reviews}
+        />
       </div>
 
       <div className="page-section">
-        <Button to="/job-analysis" variant="secondary" size="sm">
+        <Button to={applicationPath('job', applicationId)} variant="secondary" size="sm">
           Back to Job Analysis
         </Button>
       </div>
+
+      <RequirementReviewModal
+        isOpen={isReviewOpen}
+        onClose={() => { if (!isSavingReview) setIsReviewOpen(false); }}
+        requirements={reviewableRequirements}
+        initialReviews={reviews}
+        onSave={handleSaveReview}
+        isSaving={isSavingReview}
+        error={reviewError}
+      />
     </div>
   );
 }

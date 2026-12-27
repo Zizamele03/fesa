@@ -17,11 +17,11 @@ export function validateCoverLetterRequest(body) {
   const { profile, jobAnalysis, matchAnalysis, company, jobTitle, tone, length } =
     body || {};
 
-  if (!profile || typeof profile !== 'object') {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
     return { valid: false, error: 'Career Profile is required.' };
   }
 
-  if (!jobAnalysis || typeof jobAnalysis !== 'object') {
+  if (!jobAnalysis || typeof jobAnalysis !== 'object' || Array.isArray(jobAnalysis)) {
     return { valid: false, error: 'Job Analysis is required.' };
   }
 

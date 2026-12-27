@@ -17,7 +17,7 @@ function asString(value, fallback = '') {
  * The frontend will do a second validation pass to ensure IDs exist.
  */
 export function validateMatchSuggestions(rawResponse) {
-  if (!rawResponse || typeof rawResponse !== 'object') {
+  if (!rawResponse || typeof rawResponse !== 'object' || !Array.isArray(rawResponse.suggestions)) {
     return { valid: false, suggestions: [] };
   }
 

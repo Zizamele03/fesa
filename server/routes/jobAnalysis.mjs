@@ -1,4 +1,5 @@
 import express from 'express';
+import { sendAiRouteError } from '../utils/aiRouteError.mjs';
 import { extractJobAnalysis } from '../services/jobAnalysisExtractor.mjs';
 import { validateJobAnalysisRequest } from '../utils/jobAnalysisValidator.mjs';
 
@@ -27,11 +28,7 @@ router.post('/analyze', async (req, res) => {
       analysis,
     });
   } catch (error) {
-    console.error('Job analysis route error:', error.message || error);
-    return res.status(500).json({
-      success: false,
-      error: 'We could not analyze this job description. Please try again.',
-    });
+    return sendAiRouteError(res, error, 'We could not analyze this job description. Please try again.');
   }
 });
 

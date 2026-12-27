@@ -20,7 +20,6 @@
 import { canonicalizeSkill, SKILL_ALIASES } from './aliasMap.js';
 import {
   getCanonicalSkillSet,
-  getProfileTextSources,
   validateClaimAgainstProfile,
   normalizeText,
   containsPhrase,

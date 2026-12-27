@@ -1,3 +1,5 @@
+import { profileForGeneration } from './aiProfileData.js';
+
 export async function generateCoverLetter({
   profile,
   jobAnalysis,
@@ -11,9 +13,10 @@ export async function generateCoverLetter({
   try {
     response = await fetch('/api/cover-letter/generate', {
       method: 'POST',
+      signal: AbortSignal.timeout(135000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        profile,
+        profile: profileForGeneration(profile),
         jobAnalysis,
         matchAnalysis,
         company,

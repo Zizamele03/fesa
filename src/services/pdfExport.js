@@ -32,7 +32,7 @@ function triggerDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export async function downloadResumePdf({ resume, company, jobTitle }) {
+export async function downloadResumePdf({ resume, profile, company, jobTitle }) {
   if (!resume || typeof resume !== 'object') {
     throw new Error('No resume available to export.');
   }
@@ -42,7 +42,7 @@ export async function downloadResumePdf({ resume, company, jobTitle }) {
     import('../components/pdf/ResumeDocument.jsx'),
   ]);
 
-  const element = createElement(ResumeDocument, { resume });
+  const element = createElement(ResumeDocument, { resume, profile });
   const blob = await pdf(element).toBlob();
   triggerDownload(blob, buildFilename(company, jobTitle, 'Resume'));
 }

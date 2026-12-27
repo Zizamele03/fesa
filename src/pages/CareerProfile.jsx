@@ -6,7 +6,9 @@ import Button from '../components/Button.jsx';
 import LoadingState from '../components/LoadingState.jsx';
 import ErrorState from '../components/ErrorState.jsx';
 import EmptyState from '../components/EmptyState.jsx';
-import { loadProfile, saveProfile } from '../services/careerProfileStore.js';
+import useUnsavedChanges from '../hooks/useUnsavedChanges.js';
+import { createEmptyProfile } from '../data/careerProfileSchema.js';
+import { loadProfileRecord, profileRevision, saveProfile } from '../services/careerProfileStore.js';
 import { extractCareerProfile } from '../services/careerProfileApi.js';
 import {
   exportProfile,
@@ -22,22 +24,31 @@ export default function CareerProfile() {
   const [buildError, setBuildError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [importStatus, setImportStatus] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const saveQueue = useRef(Promise.resolve());
+  const saveSequence = useRef(0);
+  const revisionRef = useRef(null);
+  const active = useRef(false);
+  useUnsavedChanges(isBuilding || isSaving || Boolean(saveError));
 
   const importInputRef = useRef(null);
 
   useEffect(() => {
     let isMounted = true;
+    active.current = true;
 
     const initProfile = async () => {
       try {
-        const savedProfile = await loadProfile();
+        const record = await loadProfileRecord();
         if (isMounted) {
-          setProfile(savedProfile || null);
+          revisionRef.current = profileRevision(record);
+          setProfile(record?.profile || null);
         }
       } catch (error) {
         console.warn('Failed to load saved profile:', error);
         if (isMounted) {
-          setProfile(null);
+          setLoadError('Saved profile could not be read. Reload the page before creating or importing a profile.');
         }
       } finally {
         if (isMounted) {
@@ -50,6 +61,7 @@ export default function CareerProfile() {
 
     return () => {
       isMounted = false;
+      active.current = false;
     };
   }, []);
 
@@ -59,7 +71,8 @@ export default function CareerProfile() {
   };
 
   const handleBuildProfile = async () => {
-    if (!extractedText.trim()) return;
+    if (!extractedText.trim() || isBuilding || isSaving || loadError) return;
+    if (!window.confirm('Fesa will send the extracted resume text to its AI service to build your Career Profile. Remove sensitive information and third-party reference details in the editable text preview first if you do not have permission to share them. Continue?')) return;
 
     // Protect user edits: if a profile already exists, confirm before replacing.
     if (profile) {
@@ -75,9 +88,7 @@ export default function CareerProfile() {
 
     try {
       const extractedProfile = await extractCareerProfile(extractedText);
-      setProfile(extractedProfile);
-      setIsSaving(true);
-      await saveProfile(extractedProfile);
+      if (active.current) await handleProfileChange(extractedProfile);
     } catch (error) {
       console.error('Build profile error:', error);
       setBuildError(error.message || 'Failed to build Career Profile.');
@@ -90,12 +101,31 @@ export default function CareerProfile() {
   const handleProfileChange = async (updatedProfile) => {
     setProfile(updatedProfile);
     setIsSaving(true);
+    setSaveError('');
+    const sequence = ++saveSequence.current;
+    // Serialize writes, including fast consecutive edits, rather than letting
+    // an earlier snapshot finish after the latest one.
+    const pending = saveQueue.current.catch(() => {}).then(async () => {
+      const record = await saveProfile(updatedProfile, { expectedRevision: revisionRef.current });
+      revisionRef.current = profileRevision(record);
+    });
+    saveQueue.current = pending;
     try {
-      await saveProfile(updatedProfile);
+      await pending;
+      return true;
     } catch (error) {
-      console.warn('Failed to save profile:', error);
+      if (saveSequence.current === sequence) {
+        setSaveError(error.message || 'Your changes are still on screen but could not be saved. Retry or export your profile before leaving.');
+      }
+      return false;
     } finally {
-      setIsSaving(false);
+      if (saveSequence.current === sequence) setIsSaving(false);
+    }
+  };
+
+  const handleCreateManual = async () => {
+    if (!profile && !loadError && !isSaving && !isBuilding) {
+      await handleProfileChange(createEmptyProfile());
     }
   };
 
@@ -115,7 +145,7 @@ export default function CareerProfile() {
     const file = event.target.files?.[0];
     event.target.value = '';
 
-    if (!file) return;
+    if (!file || isBuilding || isSaving || loadError) return;
 
     setImportStatus(null);
 
@@ -131,7 +161,8 @@ export default function CareerProfile() {
         return;
       }
 
-      await handleProfileChange(importedProfile);
+      const persisted = await handleProfileChange(importedProfile);
+      if (!persisted) throw new Error('Profile could not be saved. The imported draft remains on screen.');
       setImportStatus({
         type: 'success',
         message: 'Career Profile imported successfully.',
@@ -157,6 +188,8 @@ export default function CareerProfile() {
     );
   }
 
+  if (loadError) return <ErrorState title="Could not load Career Profile" message={loadError} />;
+
   return (
     <div className="career-profile">
       <PageHeader
@@ -170,6 +203,7 @@ export default function CareerProfile() {
             <Button
               variant="secondary"
               onClick={() => importInputRef.current?.click()}
+              disabled={isBuilding || isSaving}
             >
               Import Profile
             </Button>
@@ -198,11 +232,14 @@ export default function CareerProfile() {
         </div>
       )}
 
-      <ResumeUploader onExtractedText={handleExtractedText} />
+      <p className="letter-preferences-hint">Resume files are parsed in your browser. Building a profile sends the extracted text to the configured AI provider. You can create a profile manually instead.</p>
+      <ResumeUploader onExtractedText={handleExtractedText} disabled={isBuilding} />
+      {!profile && <Button variant="secondary" onClick={handleCreateManual} disabled={isBuilding || isSaving}>Create Profile Manually</Button>}
+      {saveError && <ErrorState title="Save failed" message={saveError} onRetry={() => handleProfileChange(profile)} />}
 
       {extractedText && !profile && (
         <div className="build-actions">
-          <Button onClick={handleBuildProfile} disabled={isBuilding}>
+          <Button onClick={handleBuildProfile} disabled={isBuilding || isSaving}>
             {isBuilding ? 'Building...' : 'Build Career Profile'}
           </Button>
         </div>
@@ -213,7 +250,7 @@ export default function CareerProfile() {
           <Button
             variant="secondary"
             onClick={handleBuildProfile}
-            disabled={isBuilding}
+            disabled={isBuilding || isSaving}
           >
             {isBuilding ? 'Rebuilding...' : 'Rebuild from Resume'}
           </Button>
@@ -243,7 +280,9 @@ export default function CareerProfile() {
       )}
 
       {profile ? (
-        <ProfileEditor profile={profile} onProfileChange={handleProfileChange} />
+        <fieldset disabled={isBuilding} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <ProfileEditor profile={profile} onProfileChange={handleProfileChange} />
+        </fieldset>
       ) : (
         !isBuilding &&
         !buildError && (

@@ -8,7 +8,7 @@ const MAX_EVIDENCE = 60;
 const MAX_TEXT_LENGTH = 400;
 const MAX_PAYLOAD_BYTES = 60000;
 
-function sanitizeList(items, max, idPrefix) {
+function sanitizeList(items, max) {
   if (!Array.isArray(items)) return [];
   const out = [];
   const seenIds = new Set();
@@ -23,7 +23,12 @@ function sanitizeList(items, max, idPrefix) {
     if (seenIds.has(id)) continue;
     seenIds.add(id);
 
-    out.push(item);
+    out.push({
+      id, text,
+      type: typeof item.type === 'string' ? item.type.slice(0, 100) : '',
+      importance: item.importance === 'preferred' ? 'preferred' : 'required',
+      sourceType: typeof item.sourceType === 'string' ? item.sourceType.slice(0, 100) : '',
+    });
     if (out.length >= max) break;
   }
 
@@ -34,7 +39,7 @@ router.post('/suggest-relationships', async (req, res) => {
   try {
     const { requirements, evidence } = req.body || {};
 
-    const payloadSize = JSON.stringify(req.body || {}).length;
+    const payloadSize = Buffer.byteLength(JSON.stringify(req.body || {}), 'utf8');
     if (payloadSize > MAX_PAYLOAD_BYTES) {
       return res.status(413).json({
         success: false,
@@ -43,8 +48,8 @@ router.post('/suggest-relationships', async (req, res) => {
       });
     }
 
-    const cleanRequirements = sanitizeList(requirements, MAX_REQUIREMENTS, 'req');
-    const cleanEvidence = sanitizeList(evidence, MAX_EVIDENCE, 'ev');
+    const cleanRequirements = sanitizeList(requirements, MAX_REQUIREMENTS);
+    const cleanEvidence = sanitizeList(evidence, MAX_EVIDENCE);
 
     if (cleanRequirements.length === 0 || cleanEvidence.length === 0) {
       return res.status(200).json({
@@ -62,11 +67,10 @@ router.post('/suggest-relationships', async (req, res) => {
       success: true,
       suggestions,
     });
-  } catch (error) {
+  } catch {
     // Deterministic matching on the frontend must not be interrupted by AI failure.
     // Return a 200 with empty suggestions and a flag so the frontend can decide
     // how to communicate status to the user.
-    console.warn('Match suggestion route error:', error.message || error);
     return res.status(200).json({
       success: true,
       suggestions: [],

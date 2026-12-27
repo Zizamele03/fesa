@@ -951,3 +951,20 @@ a {
     align-items: flex-start;
   }
 }
+.button-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* Saved-application controls must wrap without widening the mobile viewport. */
+.recent-item .button-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.recent-item > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

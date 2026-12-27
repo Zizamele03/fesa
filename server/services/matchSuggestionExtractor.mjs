@@ -118,26 +118,16 @@ export async function suggestRelatedRequirements({ requirements, evidence }) {
     { role: 'user', content: buildUserMessage({ requirements, evidence }) },
   ];
 
-  let rawContent;
-  try {
-    rawContent = await chatCompletion({ messages, maxTokens: 1200 });
-  } catch (error) {
-    // Do not surface raw error to frontend; log server-side only.
-    console.warn(
-      'Match suggestion AI failed:',
-      error.status ? `status ${error.status}` : error.message || error,
-    );
-    throw error;
-  }
+  const rawContent = await chatCompletion({ messages, maxTokens: 1200 });
 
   let parsed;
   try {
     parsed = extractJsonObject(rawContent);
-  } catch (error) {
-    console.warn('Match suggestion returned invalid JSON:', error.message);
-    return { suggestions: [] };
+  } catch {
+    throw new Error('Match suggestion returned invalid JSON.');
   }
 
-  const { suggestions } = validateMatchSuggestions(parsed);
+  const { suggestions, valid } = validateMatchSuggestions(parsed);
+  if (!valid) throw new Error('Match suggestion response has an invalid schema.');
   return { suggestions };
 }

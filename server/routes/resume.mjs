@@ -1,71 +1,58 @@
 import express from 'express';
+import { sendAiRouteError } from '../utils/aiRouteError.mjs';
 import { generateTailoredResume } from '../services/resumeGenerator.mjs';
 
 const router = express.Router();
 
-const MAX_PROFILE_BYTES = 200000;
+const MAX_PAYLOAD_BYTES = 300000;
 
 router.post('/generate', async (req, res) => {
   try {
-    const { profile, jobAnalysis, matchAnalysis } = req.body || {};
+    const { profile, jobAnalysis, matchAnalysis, userAttestedSkills } = req.body || {};
 
-    if (!profile || typeof profile !== 'object') {
-      return res.status(400).json({
-        success: false,
-        error: 'Career Profile is required.',
-      });
+    if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
+      return res.status(400).json({ success: false, error: 'Career Profile is required.' });
+    }
+    if (!jobAnalysis || typeof jobAnalysis !== 'object' || Array.isArray(jobAnalysis)) {
+      return res.status(400).json({ success: false, error: 'Job Analysis is required.' });
     }
 
-    if (!jobAnalysis || typeof jobAnalysis !== 'object') {
-      return res.status(400).json({
-        success: false,
-        error: 'Job Analysis is required.',
-      });
+    const payloadSize = Buffer.byteLength(JSON.stringify(req.body || {}), 'utf8');
+    if (payloadSize > MAX_PAYLOAD_BYTES) {
+      return res.status(413).json({ success: false, error: 'Request payload is too large.' });
     }
 
-    const payloadSize = JSON.stringify(req.body || {}).length;
-    if (payloadSize > MAX_PROFILE_BYTES) {
-      return res.status(413).json({
-        success: false,
-        error: 'Request payload is too large.',
-      });
-    }
+    // Sanitize user-attested skills: array of strings or { skill, context, category }.
+    const cleanAttested = Array.isArray(userAttestedSkills)
+      ? userAttestedSkills
+          .map((s) => {
+            if (typeof s === 'string') {
+              const skill = s.trim().slice(0, 200);
+              return skill ? { skill, context: '', category: '' } : null;
+            }
+            if (!s || typeof s !== 'object') return null;
+            const skill = String(s.skill || '').trim().slice(0, 200);
+            if (!skill) return null;
+            return {
+              skill,
+              context: String(s.context || '').trim().slice(0, 500),
+              category: String(s.category || '').trim().slice(0, 100),
+            };
+          })
+          .filter(Boolean)
+          .slice(0, 50)
+      : [];
 
     const resume = await generateTailoredResume({
       profile,
       jobAnalysis,
       matchAnalysis: matchAnalysis || null,
+      userAttestedSkills: cleanAttested,
     });
 
-    return res.status(200).json({
-      success: true,
-      resume,
-    });
+    return res.status(200).json({ success: true, resume });
   } catch (error) {
-    console.error('Resume generation route error:', error.message || error);
-
-    if (error.status === 503 || error.status === 429) {
-      return res.status(503).json({
-        success: false,
-        error:
-          'The AI service is currently busy. Please wait a moment and try again.',
-        retryable: true,
-      });
-    }
-
-    if (error.status === 504 || error.status === 500) {
-      return res.status(504).json({
-        success: false,
-        error:
-          'The AI service is temporarily unavailable. Please try again in a moment.',
-        retryable: true,
-      });
-    }
-
-    return res.status(500).json({
-      success: false,
-      error: 'We could not generate your resume. Please try again.',
-    });
+    return sendAiRouteError(res, error, 'We could not generate your resume. Please try again.');
   }
 });
 

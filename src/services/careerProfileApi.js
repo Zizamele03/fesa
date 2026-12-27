@@ -1,6 +1,7 @@
 export async function extractCareerProfile(resumeText) {
   const response = await fetch('/api/career-profile/extract', {
     method: 'POST',
+      signal: AbortSignal.timeout(135000),
     headers: {
       'Content-Type': 'application/json',
     },

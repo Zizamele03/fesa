@@ -1,6 +1,7 @@
 export async function analyzeJobDescription({ company, title, jobDescription }) {
   const response = await fetch('/api/job-analysis/analyze', {
     method: 'POST',
+      signal: AbortSignal.timeout(135000),
     headers: {
       'Content-Type': 'application/json',
     },

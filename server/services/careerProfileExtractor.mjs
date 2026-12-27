@@ -188,48 +188,19 @@ export async function extractCareerProfile(resumeText) {
     { role: 'user', content: buildUserMessage(resumeText) },
   ];
 
-  let rawContent;
-
-  try {
-    rawContent = await chatCompletion({ messages });
-  } catch (error) {
-    console.error('AI provider error:', error.message || error);
-
-    if (error.status === 503 || error.status === 429) {
-      const busy = new Error(
-        'The AI service is currently busy. Please wait a moment and try again.',
-      );
-      busy.status = error.status;
-      throw busy;
-    }
-    if (error.status === 504 || error.status === 500) {
-      const timeout = new Error(
-        'The AI service is temporarily unavailable. Please try again in a moment.',
-      );
-      timeout.status = error.status;
-      throw timeout;
-    }
-    throw new Error('Failed to contact the AI provider.');
-  }
+  const rawContent = await chatCompletion({ messages });
 
   let parsed;
 
   try {
     parsed = extractJsonObject(rawContent);
-  } catch (error) {
-    console.error(
-      'AI returned invalid JSON. Response length:',
-      rawContent.length,
-      'Parse error:',
-      error.message || error,
-    );
+  } catch {
     throw new Error('AI returned invalid profile data.');
   }
 
   try {
     return normalizeProfile(parsed);
-  } catch (error) {
-    console.error('Profile validation error:', error.message || error);
+  } catch {
     throw new Error('AI profile data failed validation.');
   }
 }

@@ -11,7 +11,7 @@ import {
 } from '../services/documentParser.js';
 import './ResumeUploader.css';
 
-export default function ResumeUploader({ onExtractedText }) {
+export default function ResumeUploader({ onExtractedText, disabled = false }) {
   const [selectedFile, setSelectedFile] = useState(null);
   const [status, setStatus] = useState('idle');
   const [extractedText, setExtractedText] = useState('');
@@ -37,17 +37,22 @@ export default function ResumeUploader({ onExtractedText }) {
   }
 
   async function processFile(file) {
+    if (disabled) return;
     clearError();
+    abortControllerRef.current?.abort();
+    extractionIdRef.current += 1;
+    setExtractedText('');
+    onExtractedText?.('');
 
     const validation = validateResumeFile(file);
 
     if (!validation.valid) {
+      setSelectedFile(null);
       setErrorMessage(validation.error);
       setStatus('error');
       return;
     }
 
-    abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
@@ -93,13 +98,13 @@ export default function ResumeUploader({ onExtractedText }) {
 
   function handleInputChange(event) {
     const file = event.target.files?.[0];
-    if (file) processFile(file);
+    if (file && !disabled) processFile(file);
     event.target.value = '';
   }
 
   function handleDragOver(event) {
     event.preventDefault();
-    setIsDragging(true);
+    if (!disabled) setIsDragging(true);
   }
 
   function handleDragLeave(event) {
@@ -111,14 +116,15 @@ export default function ResumeUploader({ onExtractedText }) {
     event.preventDefault();
     setIsDragging(false);
     const file = event.dataTransfer.files?.[0];
-    if (file) processFile(file);
+    if (file && !disabled) processFile(file);
   }
 
   function handleReplace() {
-    inputRef.current?.click();
+    if (!disabled) inputRef.current?.click();
   }
 
   function handleRemove() {
+    if (disabled) return;
     abortControllerRef.current?.abort();
     extractionIdRef.current += 1;
     setSelectedFile(null);
@@ -151,6 +157,7 @@ export default function ResumeUploader({ onExtractedText }) {
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
             aria-label="Upload resume"
+            disabled={disabled}
           >
             <span className="upload-dropzone-icon" aria-hidden="true">
               📄
@@ -176,10 +183,10 @@ export default function ResumeUploader({ onExtractedText }) {
               </p>
             </div>
             <div className="selected-file-actions">
-              <Button variant="ghost" size="sm" onClick={handleReplace}>
+              <Button variant="ghost" size="sm" onClick={handleReplace} disabled={disabled}>
                 Replace
               </Button>
-              <Button variant="danger" size="sm" onClick={handleRemove}>
+              <Button variant="danger" size="sm" onClick={handleRemove} disabled={disabled}>
                 Remove
               </Button>
             </div>
@@ -201,13 +208,25 @@ export default function ResumeUploader({ onExtractedText }) {
           />
         )}
 
-        {status === 'success' && extractedText && (
+        {status === 'success' && (
           <div className="extracted-text">
             <div className="extracted-text-header">
               <h3>Extraction complete</h3>
               <span>{extractedText.length.toLocaleString()} characters extracted</span>
             </div>
-            <pre className="extracted-text-preview">{extractedText}</pre>
+            <label htmlFor="resume-extracted-text">Review and redact the text before AI extraction</label>
+            <textarea
+              id="resume-extracted-text"
+              className="extracted-text-preview"
+              style={{ width: '100%', minHeight: '12rem' }}
+              value={extractedText}
+              disabled={disabled}
+              onChange={(event) => {
+                const text = event.target.value;
+                setExtractedText(text);
+                onExtractedText?.(text);
+              }}
+            />
           </div>
         )}
       </SectionCard>
@@ -218,6 +237,7 @@ export default function ResumeUploader({ onExtractedText }) {
         className="visually-hidden"
         accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         onChange={handleInputChange}
+        disabled={disabled}
         tabIndex={-1}
         aria-hidden="true"
       />

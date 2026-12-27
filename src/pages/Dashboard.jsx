@@ -6,13 +6,16 @@ import PageHeader from '../components/PageHeader.jsx';
 import LoadingState from '../components/LoadingState.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import { loadProfile } from '../services/careerProfileStore.js';
-import { listApplications } from '../services/applicationStore.js';
+import { clearLocalData } from '../services/indexedDb.js';
+import { applicationPath, applicationStage } from '../services/applicationNavigation.js';
+import { deleteApplication, listApplications } from '../services/applicationStore.js';
 
 export default function Dashboard() {
   const [profile, setProfile] = useState(null);
   const [applications, setApplications] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [storageError, setStorageError] = useState('');
+  const [deleting, setDeleting] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -59,10 +62,35 @@ export default function Dashboard() {
     );
   }
 
+  const handleDelete = async (application) => {
+    if (deleting || !window.confirm(`Delete the saved application for ${application.jobTitle} at ${application.company}? This cannot be undone.`)) return;
+    setDeleting(application.id);
+    setStorageError('');
+    try {
+      await deleteApplication(application.id);
+      setApplications((prev) => prev.filter((item) => item.id !== application.id));
+    } catch {
+      setStorageError('Could not delete the application. Your saved data was not intentionally removed.');
+    } finally { setDeleting(null); }
+  };
+
+  const handleDeleteAll = async () => {
+    if (deleting || !window.confirm('Delete your Career Profile, all saved applications, and settings from this browser? Export your profile and documents first if needed. Close other Fesa tabs before continuing. This cannot be undone.')) return;
+    setDeleting('all');
+    setStorageError('');
+    try {
+      await clearLocalData();
+      setProfile(null);
+      setApplications([]);
+    } catch {
+      setStorageError('Could not clear local data. Please try again.');
+    } finally { setDeleting(null); }
+  };
+
   const firstName = profile?.personal?.fullName?.trim().split(' ')[0] || 'there';
-  const careerProfileCompletion = profile ? 100 : 0;
+
   const applicationsCreated = applications.length;
-  const recentApplicationsCount = Math.min(applications.length, 5);
+  const completedCount = applications.filter((item) => item.generatedResume && item.coverLetter).length;
 
   return (
     <div>
@@ -86,16 +114,16 @@ export default function Dashboard() {
       <section className="page-section">
         <div className="dashboard-grid">
           <Card>
-            <p className="stat-label">Career Profile completion</p>
-            <p className="stat-value">{careerProfileCompletion}%</p>
+            <p className="stat-label">Career Profile</p>
+            <p className="stat-value">{profile ? 'Saved' : 'Not started'}</p>
           </Card>
           <Card>
             <p className="stat-label">Applications created</p>
             <p className="stat-value">{applicationsCreated}</p>
           </Card>
           <Card>
-            <p className="stat-label">Recent applications</p>
-            <p className="stat-value">{recentApplicationsCount}</p>
+            <p className="stat-label">Document packages</p>
+            <p className="stat-value">{completedCount}</p>
           </Card>
         </div>
       </section>
@@ -125,7 +153,7 @@ export default function Dashboard() {
       </section>
 
       <section className="page-section">
-        <h2>Recent Applications</h2>
+        <h2>Saved Applications</h2>
         {applications.length === 0 ? (
           <EmptyState
             title="No applications yet"
@@ -135,7 +163,7 @@ export default function Dashboard() {
           />
         ) : (
           <div className="recent-list">
-            {applications.slice(0, 5).map((application) => (
+            {applications.map((application) => (
               <div className="recent-item" key={application.id}>
                 <div>
                   <p className="recent-title">
@@ -146,13 +174,25 @@ export default function Dashboard() {
                     {new Date(application.updatedAt).toLocaleDateString()}
                   </p>
                 </div>
-                <Badge tone={application.jobAnalysis ? 'success' : 'neutral'}>
-                  {application.jobAnalysis ? 'Analyzed' : 'Created'}
-                </Badge>
+                <div className="button-row">
+                  <Badge tone={application.generatedResume && application.coverLetter ? 'success' : 'neutral'}>
+                    {application.generatedResume && application.coverLetter ? 'Documents saved' : application.matchAnalysis ? 'Matched' : 'Analyzed'}
+                  </Badge>
+                  <Button to={applicationPath(applicationStage(application), application.id)} size="sm" variant="secondary">Open</Button>
+                  <Button onClick={() => handleDelete(application)} size="sm" variant="danger" disabled={Boolean(deleting)}>Delete</Button>
+                </div>
               </div>
             ))}
           </div>
         )}
+      </section>
+
+      <section className="page-section">
+        <Card>
+          <h2>Your data</h2>
+          <p>Your profile and saved applications are kept in this browser. AI features send relevant text to the Fesa backend and its configured AI provider. Do not upload information you do not have permission to share. Clearing this browser does not erase data previously processed by the provider.</p>
+          <Button variant="danger" size="sm" onClick={handleDeleteAll} disabled={Boolean(deleting)}>Delete all local Fesa data</Button>
+        </Card>
       </section>
     </div>
   );
