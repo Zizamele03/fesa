@@ -631,10 +631,10 @@ export default function ProfileEditor({ profile, onProfileChange }) {
       </SectionCard>
 
       <SectionCard
-        title="Certifications"
+        title="Certifications & licences"
         action={
           <Button size="sm" onClick={handleAddCertification}>
-            Add Certification
+            Add Credential
           </Button>
         }
       >

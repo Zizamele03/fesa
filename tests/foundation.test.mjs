@@ -48,7 +48,7 @@ test('atomic patch helper preserves ID, creation timestamp, unrelated fields and
 });
 
 test('freshness rejects untracked data, stale profile revisions and revoked reviews', () => {
-  const application = { matchAnalysis: {}, generatedResume: {}, coverLetter: {}, matchProfileRevision: 'x', resumeProfileRevision: 'x', letterProfileRevision: 'x' };
+  const application = { matchAnalysis: {schemaVersion:4}, generatedResume: {truthLockVersion:2}, coverLetter: {truthLockVersion:2}, matchProfileRevision: 'x', resumeProfileRevision: 'x', letterProfileRevision: 'x' };
   assert.equal(matchNeedsRefresh(application, 'x'), false);
   assert.equal(matchNeedsRefresh(application, 'y'), true);
   assert.equal(matchNeedsRefresh({ matchAnalysis: {} }, 'x'), true);
@@ -202,7 +202,8 @@ test('all five AI API routes integrate with an isolated mock provider; no extern
   const replies = [
     { personal: { fullName: 'Synthetic Candidate' }, skills: { tools: ['Excel'] }, professionalSummary: 'Used Excel' },
     { job: { company: 'Wrong AI Company', title: 'Wrong AI Title' }, summary: 'Use Excel', requiredSkills: { tools: ['Excel'] } },
-    { suggestions: [{ requirementId: 'r1', evidenceId: 'e1', relationship: 'related', explanation: 'Some shared capability' }] },
+    { suggestions: [{ requirementId: 'r1', evidenceId: 'e1', targetQuote:'Excel', evidenceQuote:'Spreadsheet', relationship: 'related', explanation: 'Some shared capability', limitation:'Excel specifically is not established.' }] },
+    { reviews:[{id:'s1',relationship:'related'}] },
     { contact: { fullName: 'Synthetic Candidate' }, summary: 'Used Excel', skillGroups: [{ label: 'Tools', items: ['Excel'] }] },
     { greeting: 'Dear hiring team', opening: 'I am applying.', body: ['I used Excel.'], closing: 'Thank you.', signoff: 'Synthetic Candidate' },
     'NOT_JSON',
@@ -229,18 +230,22 @@ test('all five AI API routes integrate with an isolated mock provider; no extern
         assert.equal(response.status, 200, path);
         return response.json();
       };
-      const { profile } = await post('/api/career-profile/extract', { resumeText: 'Synthetic Candidate; Excel' });
+      const { profile } = await post('/api/career-profile/extract', { resumeText: 'Synthetic Candidate; Used Excel' });
       assert.equal(profile.personal.fullName, 'Synthetic Candidate');
       const { analysis } = await post('/api/job-analysis/analyze', { company: 'Correct Co', title: 'Correct Job', jobDescription: 'Use Excel' });
       assert.equal(analysis.job.company, 'Correct Co');
       assert.equal(analysis.job.title, 'Correct Job');
-      const matchRequest = { requirements: [{ id: 'r1', text: 'Excel' }], evidence: [{ id: 'e1', text: 'Spreadsheet' }] };
+      const matchRequest = { requirements: [{ id: 'r1', text: 'Excel', type:'skills.tools' }], evidence: [{ id: 'e1', text: 'Spreadsheet', sourceType:'skill', kind:'named',type:'tools' }] };
       const match = await post('/api/match/suggest-relationships', matchRequest);
       assert.equal(match.suggestions.length, 1);
+      assert.equal(match.suggestions[0].reviewedRelationship,'related');
+      assert.equal(match.reviewComplete,true);
       const resume = await post('/api/resume/generate', { profile, jobAnalysis: analysis });
       assert.equal(resume.resume.summary, 'Used Excel');
       const letter = await post('/api/cover-letter/generate', { profile, jobAnalysis: analysis, company: 'Correct Co', jobTitle: 'Correct Job' });
-      assert.equal(letter.coverLetter.body[0], 'I used Excel.');
+      assert.match(letter.coverLetter.body.join(' '), /Excel/);
+      assert.equal(letter.coverLetter.truthLockVersion,2);
+      assert.equal(resume.resume.truthLockVersion,2);
       const malformed = await post('/api/match/suggest-relationships', matchRequest);
       assert.equal(malformed.aiAvailable, false);
       assert.equal(replies.length, 0);

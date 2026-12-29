@@ -1,3 +1,5 @@
+import { SKILL_CATEGORIES, clean } from '../../src/services/evidenceModel.js';
+
 export const MAX_COMPANY_LENGTH = 200;
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_JOB_DESCRIPTION_LENGTH = 50000;
@@ -24,6 +26,8 @@ function normalizeSkillsObject(skills) {
     tools: normalize(s.tools),
     frameworks: normalize(s.frameworks),
     languages: normalize(s.languages),
+    queryLanguages: normalize(s.queryLanguages),
+    humanLanguages: normalize(s.humanLanguages),
     databases: normalize(s.databases),
     cloudTechnologies: normalize(s.cloudTechnologies),
   };
@@ -128,7 +132,7 @@ export function normalizeJobAnalysis(rawAnalysis) {
   const job = asObject(analysis.job);
 
   const normalized = {
-    schemaVersion: analysis.schemaVersion || 1,
+    schemaVersion: 2,
     job: {
       company: asString(job.company),
       title: asString(job.title),
@@ -136,6 +140,14 @@ export function normalizeJobAnalysis(rawAnalysis) {
       employmentType: asString(job.employmentType),
     },
     summary: asString(analysis.summary),
+    requirements: asArray(analysis.requirements).slice(0,150).flatMap(r => {
+      const text = clean(r?.text), sourceQuote = clean(r?.sourceQuote), category = clean(r?.category);
+      const allowed = ['education','experience','qualification','certification','licence','projects','other'].includes(category) ||
+        (category.startsWith('skills.') && SKILL_CATEGORIES.has(category.slice(7)));
+      return text && text.length <= 500 && sourceQuote && sourceQuote.length <= 800 && allowed &&
+        ['required','preferred'].includes(r.importance) ? [{text,sourceQuote,category,importance:r.importance}] : [];
+    }),
+    licences: asArray(analysis.licences).map(item=>asString(item)),
     educationRequirements: asArray(analysis.educationRequirements).map((item) =>
       asString(item),
     ),
@@ -158,6 +170,10 @@ export function normalizeJobAnalysis(rawAnalysis) {
   };
 
   const hasContent =
+    normalized.requirements.length > 0 ||
+    normalized.licences.length > 0 ||
+    Object.values(normalized.requiredSkills).some(v=>v.length) ||
+    Object.values(normalized.preferredSkills).some(v=>v.length) ||
     normalized.job.title ||
     normalized.job.company ||
     normalized.summary ||

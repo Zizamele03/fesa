@@ -1,0 +1,27 @@
+Fesa v0.2.2 — verification
+========================
+Base: Phase 2.1 patch applied to original source; Phase 2.1 manifest file hashes checked.
+Node foundation, intelligence, consistency, semantic calibration: 86 passed, 0 failed.
+Existing Vitest-authored tests: 109 passed under temporary Node test/assertion compatibility adapter.
+  This verifies their assertions via a substitute runner, not an actual Vitest execution.
+  Adapter was not included in patch.
+ESLint: pass using direct Node CLI.
+Modified JSX files: Babel parser pass.
+Production build and native Vitest: blocked by existing Windows-origin dependencies in this Linux workspace
+  (shell shims lack execute permissions; direct CLIs fail with missing Rolldown native binding).
+  Run npm run build and npm test locally; no dependency versions changed.
+Live AI provider, real browser/IndexedDB and real CV: not tested in this environment.
+  Semantic proposal/review/failure tested with mock providers and anonymized synthetic profiles.
+No network secrets, real CV, references, .env, node_modules, .git or dist included.
+✔ Blacksmith-style regression keeps 7 normalized requirements and confirms only REST APIs (38.732434ms)
+✔ explicit advanced proficiency does not establish native or fluent language (0.568058ms)
+✔ cross-industry capability credit remains separate from confirmation (2.974272ms)
+✔ malformed first-pass suggestions cannot be cached as a successful empty review (0.578494ms)
+ℹ tests 86
+ℹ suites 0
+ℹ pass 86
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 938.971439

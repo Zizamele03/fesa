@@ -153,7 +153,7 @@ describe('Phase E — mergeAiSuggestions validation', () => {
     expect(azureResult.status).toBe('partial');
     expect(azureResult.relationship).toBe('RELATED_BUT_DIFFERENT');
     expect(azureResult.aiAssisted).toBe(true);
-    expect(azureResult.explanation).toContain('AWS');
+    expect(azureResult.aiSuggestion.explanation).toContain('AWS');
     expect(azureResult.importance).toBe('required');
     expect(merged.aiAssisted).toBe(true);
     expect(merged.aiAssistedCount).toBe(1);
@@ -279,7 +279,7 @@ describe('Phase E — mergeAiSuggestions validation', () => {
 
     expect(merged.aiAssistedCount).toBe(1);
     const azureResult = merged.requirements.find((r) => r.requirement === 'Azure');
-    expect(azureResult.explanation).toBe('First suggestion.');
+    expect(azureResult.aiSuggestion.explanation).toBe('First suggestion.');
   });
 
   it('does not change required/preferred importance', () => {
@@ -325,7 +325,7 @@ describe('Phase E — mergeAiSuggestions validation', () => {
     expect(js.aiAssisted).toBeUndefined();
   });
 
-  it('recomputes related/missing lists after merge', () => {
+  it('keeps related mandatory gaps visible after merge', () => {
     const base = baseMatch();
     base.missingRequirements = base.requirements.filter(
       (r) => r.status === 'missing' && r.importance === 'required',
@@ -349,7 +349,7 @@ describe('Phase E — mergeAiSuggestions validation', () => {
 
     expect(
       merged.missingRequirements.some((r) => r.requirement === 'Azure'),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       merged.relatedOrTransferable.some((r) => r.requirement === 'Azure'),
     ).toBe(true);

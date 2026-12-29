@@ -69,7 +69,7 @@ export function normalizeGeneratedResume(raw) {
     normalized.summary ||
     normalized.skillGroups.length > 0 ||
     normalized.experience.length > 0 ||
-    normalized.education.length > 0;
+    normalized.education.length > 0 || normalized.projects.length > 0 || normalized.certifications.length > 0 || normalized.achievements.length > 0;
 
   if (!hasContent) {
     throw new Error('AI returned an empty resume.');

@@ -27,5 +27,6 @@ export async function fetchAiMatchSuggestions({ requirements, evidence }) {
   return {
     suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
     aiAvailable: data.aiAvailable !== false,
+    reviewComplete: data.reviewComplete === true,
   };
 }

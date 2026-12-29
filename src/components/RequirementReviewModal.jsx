@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Button from './Button.jsx';
 import Badge from './Badge.jsx';
+import { canAttestRequirement } from '../services/requirementReviewStore.js';
 import './RequirementReviewModal.css';
 
 const STATUS_TONES = {
@@ -133,7 +134,7 @@ function ReviewDialog({
         <p className="modal-intro">
           These requirements appear in the job posting but are not clearly
           supported by your profile. Review them carefully and select only the
-          capabilities you genuinely possess.
+          capabilities you genuinely possess. Confirmed skills apply only to this application and are your own attestation, not independent verification.
         </p>
 
         <div className="modal-body">
@@ -158,6 +159,9 @@ function ReviewDialog({
                   </div>
                 </header>
 
+                {req.sourceQuote && <p><strong>Job posting:</strong> {req.sourceQuote}</p>}
+                {req.aiSuggestion && <p>AI suggestion (not verified): {req.aiSuggestion.explanation}</p>}
+                {!canAttestRequirement(req) && <p>To confirm this requirement, add the actual qualification, dates or specific capability to your Career Profile and re-run the match.</p>}
                 {req.explanation && (
                   <p className="review-item-explanation">{req.explanation}</p>
                 )}
@@ -176,7 +180,7 @@ function ReviewDialog({
 
                 <fieldset className="review-options" disabled={isSaving}>
                   <legend>Your decision</legend>
-                  {DECISION_OPTIONS.filter((opt) => opt.value !== 'confirmed' || String(req.category || '').startsWith('skills.')).map((opt) => (
+                  {DECISION_OPTIONS.filter((opt) => opt.value !== 'confirmed' || canAttestRequirement(req)).map((opt) => (
                     <label key={opt.value} className="review-option">
                       <input
                         type="radio"
@@ -191,6 +195,7 @@ function ReviewDialog({
                       </span>
                     </label>
                   ))}
+                  {d.decision && <button type="button" className="modal-close" onClick={()=>setDraft(prev=>{const next={...prev}; delete next[req.id]; return next;})}>Clear decision</button>}
                 </fieldset>
 
                 {needsContext && (

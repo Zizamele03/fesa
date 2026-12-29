@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { validateCoverLetterAgainstProfile } from '../coverLetterTruthLock.js';
+import { coverLetterFacts, letterShell } from '../documentEvidence.js';
 
 function profile() {
   return {
@@ -84,17 +85,15 @@ function emptyLetter(overrides = {}) {
 }
 
 describe('Cover Letter Truth Lock', () => {
-  it('keeps supported sentences', () => {
-    const letter = emptyLetter({
-      opening:
-        'I am writing to express my interest in the Frontend Engineer position.',
-      body: [
-        'I have experience developing REST APIs using Node.js and JavaScript at Brightpath Software.',
-      ],
-    });
-    const result = validateCoverLetterAgainstProfile(profile(), letter);
-    expect(result.coverLetter.opening).toBeTruthy();
-    expect(result.coverLetter.body.length).toBe(1);
+  it('keeps offered source-backed sentences', () => {
+    const p=profile();
+    const context={company:'Northwind Labs',jobTitle:'Frontend Engineer',length:'short'};
+    const facts=coverLetterFacts(p);
+    const selected=facts.find(f=>f.text.includes('REST APIs'));
+    const letter={...letterShell(context,p.personal.fullName),body:[selected.text]};
+    const result=validateCoverLetterAgainstProfile(p,letter,context);
+    expect(result.coverLetter.opening).toContain('Northwind Labs');
+    expect(result.coverLetter.body.join(' ')).toContain(selected.text);
     expect(result.violations).toHaveLength(0);
   });
 
@@ -126,7 +125,8 @@ describe('Cover Letter Truth Lock', () => {
     });
     expect(result.coverLetter.opening).not.toBe('');
     // "innovative mission in Africa" is not in profile or context → stripped.
-    expect(result.coverLetter.closing).toBe('');
+    expect(result.coverLetter.closing).not.toContain('Africa');
+    expect(result.coverLetter.closing).toContain('Thank you');
   });
 
   it('removes sentences that invent a skill', () => {
@@ -166,25 +166,26 @@ describe('Cover Letter Truth Lock', () => {
     expect(joined).toContain('34%');
   });
 
-  it('rejects letter if all content is stripped', () => {
+  it('replaces a wholly unsupported proposal with source-based fallback', () => {
     const letter = emptyLetter({
       opening: 'I have Kubernetes experience.',
       body: ['I built systems with Terraform.'],
       closing: 'I have Azure certifications.',
     });
-    expect(() =>
-      validateCoverLetterAgainstProfile(profile(), letter),
-    ).toThrow();
+    const result=validateCoverLetterAgainstProfile(profile(),letter);
+    expect(result.coverLetter.body.join(' ')).not.toContain('Kubernetes');
+    expect(result.coverLetter.body.join(' ')).not.toContain('Terraform');
+    expect(result.violations.length).toBeGreaterThan(0);
   });
 
-  it('preserves greeting and signoff without validation', () => {
+  it('restores a safe greeting and actual profile name', () => {
     const letter = emptyLetter({
       greeting: 'Dear Ms. Smith,',
       signoff: 'Kind regards,\nJordan Blake',
       opening: 'I have JavaScript experience.',
     });
     const result = validateCoverLetterAgainstProfile(profile(), letter);
-    expect(result.coverLetter.greeting).toBe('Dear Ms. Smith,');
+    expect(result.coverLetter.greeting).toBe('Dear Hiring Manager,');
     expect(result.coverLetter.signoff).toContain('Jordan Blake');
   });
 
@@ -198,8 +199,8 @@ describe('Cover Letter Truth Lock', () => {
       company: 'Northwind Labs',
       jobTitle: 'Frontend Engineer',
     });
-    expect(result.coverLetter.opening).toBe('');
-    expect(result.coverLetter.body.length).toBe(1);
+    expect(result.coverLetter.opening).not.toContain('Africa');
+    expect(result.coverLetter.body.length).toBeGreaterThan(0);
     expect(result.violations.some((v) => v.field === 'opening')).toBe(true);
   });
 });

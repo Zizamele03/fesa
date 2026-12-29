@@ -36,7 +36,7 @@ function getEndpoint(raw) {
 
 export function createAiClient({ env = process.env, fetchImpl = globalThis.fetch, sleep = wait } = {}) {
   let active = 0;
-  return async function complete({ messages, maxTokens = 4000 }) {
+  return async function complete({ messages, maxTokens = 4000, timeoutMs }) {
     const maxConcurrent = positiveInt(env.AI_MAX_CONCURRENT, 3, 1, 20);
     if (active >= maxConcurrent) throw serviceError(503);
     if (!env.AI_API_KEY) throw serviceError(503);
@@ -45,7 +45,7 @@ export function createAiClient({ env = process.env, fetchImpl = globalThis.fetch
     catch { throw serviceError(503); }
 
     // One total deadline across attempts, including any retry delay.
-    const totalMs = positiveInt(env.AI_TIMEOUT_MS, 45000, 1000, 120000);
+    const totalMs = Math.min(positiveInt(env.AI_TIMEOUT_MS, 45000, 1000, 120000), positiveInt(timeoutMs, 120000, 1000, 120000));
     const attemptMs = positiveInt(env.AI_ATTEMPT_TIMEOUT_MS, 25000, 500, 120000);
     const deadline = Date.now() + totalMs;
     const primary = env.AI_MODEL || DEFAULT_MODEL;

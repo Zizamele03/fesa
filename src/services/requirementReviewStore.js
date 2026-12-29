@@ -1,4 +1,6 @@
 import { canonicalizeSkill } from './aliasMap.js';
+import { canAttestRequirement } from './evidenceModel.js';
+export { canAttestRequirement };
 
 // Same format used by aiMatchMerge.computeRequirementId. Kept in sync on purpose.
 export function getRequirementId(req) {
@@ -19,9 +21,9 @@ export function getReviewableRequirements(matchAnalysis) {
   const reqs = matchAnalysis?.requirements;
   if (!Array.isArray(reqs)) return [];
   return reqs.filter(
-    (req) =>
+    (req) => req.applicable!==false && (
       REVIEWABLE_STATUSES.has(req.status) ||
-      REVIEWABLE_RELATIONSHIPS.has(req.relationship),
+      REVIEWABLE_RELATIONSHIPS.has(req.relationship)),
   );
 }
 
@@ -40,7 +42,7 @@ export function pruneStaleReviews(matchAnalysis, reviews) {
   return pruned;
 }
 
-export function getAttestedSkills(matchAnalysis, reviews) {
+export function getAttestedSkills(matchAnalysis, reviews, matchProfileRevision) {
   if (!matchAnalysis || !reviews) return [];
   const reqsById = new Map(
     (matchAnalysis.requirements || []).map((r) => [getRequirementId(r), r]),
@@ -49,9 +51,11 @@ export function getAttestedSkills(matchAnalysis, reviews) {
   for (const [reqId, review] of Object.entries(reviews)) {
     if (review?.decision !== 'confirmed') continue;
     const req = reqsById.get(reqId);
-    if (!req || !String(req.category || '').startsWith('skills.')) continue; // stale or not an atomic skill
+    if (!req || !canAttestRequirement(req) || req.status === 'matched') continue;
+    if (matchProfileRevision !== undefined && (review.matchProfileRevision !== matchProfileRevision || review.matchVersion !== matchAnalysis.schemaVersion)) continue;
     skills.push({
       skill: String(req.requirement || '').trim(),
+      requirementId: reqId,
       context: String(review.context || '').trim(),
       category: req.category || '',
       importance: req.importance || 'required',
@@ -66,6 +70,7 @@ const SKILL_CATEGORY_LABELS = {
   'skills.languages': 'Programming Languages',
   'skills.databases': 'Databases',
   'skills.cloud': 'Cloud Platforms',
+  'skills.cloudTechnologies': 'Cloud Platforms',
   'skills.queryLanguages': 'Query Languages',
   'skills.humanLanguages': 'Human Languages',
   'skills.technical': 'Technical Skills',
@@ -92,7 +97,7 @@ export function mergeAttestedSkillsIntoResume(resume, attestedSkills) {
 
   const byLabel = {};
   for (const entry of attestedSkills) {
-    if (!String(entry.category || '').startsWith('skills.')) continue;
+    if (!canAttestRequirement({category:entry.category,requirement:entry.skill})) continue;
     const clean = String(entry.skill || '').trim();
     if (!clean) continue;
     const label = labelForCategory(entry.category);

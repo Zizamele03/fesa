@@ -88,7 +88,7 @@ export default function CareerProfile() {
 
     try {
       const extractedProfile = await extractCareerProfile(extractedText);
-      if (active.current) await handleProfileChange(extractedProfile);
+      if (active.current) await handleProfileChange({...extractedProfile, extractionReviewRequired:true});
     } catch (error) {
       console.error('Build profile error:', error);
       setBuildError(error.message || 'Failed to build Career Profile.');
@@ -279,6 +279,8 @@ export default function CareerProfile() {
         </div>
       )}
 
+      {profile?.extractionReviewRequired && <div className="profile-status"><p role="status">Review all extracted entries against your original resume. Confirm only when the information is yours and accurate; matching is disabled until then.</p><Button disabled={isSaving||Boolean(saveError)} onClick={()=>{if(window.confirm('I have reviewed these facts, corrected factual or classification mistakes, and confirm this is my Career Profile.'))handleProfileChange({...profile,extractionReviewRequired:false});}}>Confirm Reviewed Profile</Button></div>}
+      {profile?.extractionWarnings && (profile.extractionWarnings.removed > 0 || profile.extractionWarnings.review > 0) && <p role="status" className="letter-preferences-hint">Some extracted fields were excluded because their wording could not be located in the source, or moved to Uncertain for review. Compare your profile with the uploaded resume and correct or add anything missing.</p>}
       {profile ? (
         <fieldset disabled={isBuilding} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <ProfileEditor profile={profile} onProfileChange={handleProfileChange} />

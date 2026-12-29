@@ -13,9 +13,11 @@ import { loadProfileRecord, profileRevision } from '../services/careerProfileSto
 import { updateApplication } from '../services/applicationStore.js';
 import {
   getRequirementId,
+  canAttestRequirement,
   getReviewableRequirements,
   pruneStaleReviews,
 } from '../services/requirementReviewStore.js';
+import { MATCH_VERSION } from '../services/matchEngine.js';
 import './MatchAnalysis.css';
 
 function relationshipTone(relationship) {
@@ -25,6 +27,7 @@ function relationshipTone(relationship) {
     STRONG_CONTEXT_MATCH: 'success',
     PARTIAL_MATCH: 'warning',
     TRANSFERABLE: 'warning',
+    SEMANTIC_RELATED: 'warning',
     RELATED_BUT_DIFFERENT: 'warning',
     MISSING: 'danger',
     UNVERIFIED: 'neutral',
@@ -54,6 +57,9 @@ function RequirementItem({ item, review }) {
               </span>
             )}
             {item.category && <span>{item.category}</span>}
+            {item.critical && <Badge tone="warning">Critical requirement</Badge>}
+            {item.status!=='matched' && item.fitCredit>0 && <Badge tone="info">Fit evidence · {item.fitCredit}% credit</Badge>}
+            {item.semanticIncreased && <Badge tone="warning">AI-estimated fit</Badge>}
             {item.aiAssisted && <Badge tone="info">AI-assisted</Badge>}
             {review?.decision === 'confirmed' && (
               <Badge tone="success">You confirmed</Badge>
@@ -69,9 +75,24 @@ function RequirementItem({ item, review }) {
             )}
           </div>
         </div>
-        <span className="requirement-score">{item.score}%</span>
+        <span className="requirement-score">{item.status === "matched" ? "Confirmed" : "Not confirmed"}</span>
       </div>
 
+      {item.matchedAlternative && <p>Supported alternative: {item.matchedAlternative}</p>}
+      {item.sourceQuote && <details><summary>Job-post wording</summary><p>{item.sourceQuote}</p></details>}
+      {item.aiSuggestions?.length>0 && <details open={item.semanticIncreased||undefined}>
+        <summary>AI semantic assessment ({item.aiSuggestions.length})</summary>
+        {item.aiSuggestions.map((suggestion,i)=><div key={i} className="requirement-explanation">
+          <p><strong>{suggestion.reviewedRelationship?`Reviewed ${suggestion.reviewedRelationship} estimate · ${suggestion.fitCredit}% potential credit`:'Advisory suggestion · no semantic credit'}</strong></p>
+          {suggestion.targetQuote&&<p>Capability: {suggestion.targetQuote}</p>}
+          <p>{suggestion.explanation}</p>
+          {suggestion.limitation&&<p><strong>Limit:</strong> {suggestion.limitation}</p>}
+          <p>Source: {suggestion.evidence?.sourceTitle||'Career Profile'}. Not confirmation of the requirement.</p>
+        </div>)}
+        <p>Only the strongest estimate is used, never added together. Model review does not independently verify the qualification.</p>
+      </details>}
+      {!item.aiSuggestions?.length&&item.aiSuggestion&&<p className="requirement-explanation"><strong>Advisory:</strong> {item.aiSuggestion.explanation}</p>}
+      {item.facets?.length>1&&<details open={item.status!=='matched'||undefined}><summary>Requirement components (not separately scored)</summary><ul className="check-list">{item.facets.map((f,i)=><li key={i}><strong>{f.label}</strong> — {f.kind==='constraint'&&f.status!=='supported component'?'Constraint not confirmed':f.status}</li>)}</ul></details>}
       {item.explanation && (
         <p className="requirement-explanation">{item.explanation}</p>
       )}
@@ -88,7 +109,7 @@ function RequirementItem({ item, review }) {
             <div key={`${evidence.sourceId}-${index}`} className="evidence-item">
               <strong>{evidence.sourceTitle}</strong>
               <p>{evidence.text}</p>
-              <span className="evidence-source">Source: {evidence.sourceType}</span>
+              <span className="evidence-source">Source: {evidence.sourceType}{evidence.alsoListedIn?.length?` · Also listed in: ${evidence.alsoListedIn.join(", ")}`:null}</span>
             </div>
           ))}
         </div>
@@ -119,21 +140,13 @@ function AiStatusBanner({ matchAnalysis }) {
   const status = matchAnalysis.aiStatus;
   if (!status) return null;
 
-  if (status === 'used') {
-    return (
-      <div className="profile-status">
-        <Card>
-          <p>
-            AI-assisted terminology matching was applied to{' '}
-            {matchAnalysis.aiAssistedCount} requirement
-            {matchAnalysis.aiAssistedCount === 1 ? '' : 's'}. These are
-            additional <em>related</em> relationships, not confirmed matches.
-            All underlying evidence comes from your Career Profile.
-          </p>
-        </Card>
-      </div>
-    );
-  }
+  if(status==='used'||status==='review_unavailable'||status==='refresh_failed_reused')return <div className="profile-status"><Card>
+    <p>{matchAnalysis.semanticReused?'Reused the reviewed semantic assessment saved locally for this exact posting and profile. ':''}
+      AI assessed {matchAnalysis.aiAssistedCount||0} requirement(s). {matchAnalysis.semanticCreditedCount||0} received increased estimated fit after source checks and a separate AI review. Confirmed coverage cannot change from AI suggestions.</p>
+    {status==='review_unavailable'&&<p role="status">Semantic review could not finish. Unreviewed suggestions are advisory only; the deterministic result remains available. A retry can attempt review again.</p>}
+    {status==='refresh_failed_reused'&&<p role="status">AI refresh could not finish. Your previous completed assessment was retained.</p>}
+    <p>Model agreement is not proof of candidate qualifications. Inspect the original evidence.</p>
+  </Card></div>;
 
   if (status === 'unavailable') {
     return (
@@ -154,8 +167,7 @@ function AiStatusBanner({ matchAnalysis }) {
       <div className="profile-status">
         <Card>
           <p>
-            AI-assisted terminology matching found no additional related
-            relationships beyond what deterministic matching already identified.
+            No additional semantic relationships were accepted. {matchAnalysis.semanticReused?'Reused the completed local assessment.':''}
           </p>
         </Card>
       </div>
@@ -170,9 +182,11 @@ export default function MatchAnalysis({ application, setApplication }) {
   const matchAnalysis = application.matchAnalysis;
   const jobAnalysis = applicationJobAnalysis(application);
   const applicationId = application.id;
+  const legacyMatch = matchAnalysis?.schemaVersion !== MATCH_VERSION;
 
   const [isReviewOpen, setIsReviewOpen] = useState(false);
   const [reviewError, setReviewError] = useState('');
+  const [requirementFilter,setRequirementFilter]=useState('all');
   const reviews = application.requirementReviews || {};
   const [isSavingReview, setIsSavingReview] = useState(false);
   useUnsavedChanges(isReviewOpen);
@@ -202,6 +216,8 @@ export default function MatchAnalysis({ application, setApplication }) {
     );
   }
 
+  const displayedRequirements=(matchAnalysis.requirements||[]).filter(r=>requirementFilter==='all'||(requirementFilter==='confirmed'?r.status==='matched':requirementFilter==='related'?r.status!=='matched'&&(r.fitCredit>0||r.aiSuggestion):requirementFilter==='unverified'?r.status==='unverified':r.status!=='matched'));
+
   const handleGeneratePackage = () => {
     navigate(applicationPath('documents', applicationId));
   };
@@ -216,7 +232,7 @@ export default function MatchAnalysis({ application, setApplication }) {
     setIsSavingReview(true);
     setReviewError('');
     try {
-      if (application.matchProfileRevision !== profileRevision(await loadProfileRecord())) {
+      if (legacyMatch || application.matchProfileRevision !== profileRevision(await loadProfileRecord())) {
         throw new Error('The Career Profile has changed or this match predates revision tracking. Re-run Job Analysis before reviewing skills.');
       }
       const existing = reviews;
@@ -225,11 +241,13 @@ export default function MatchAnalysis({ application, setApplication }) {
       const merged = { ...pruned };
       for (const req of reviewableRequirements) {
         const d = draft[req.id];
-        if (d?.decision) {
+        if (d?.decision && (d.decision !== 'confirmed' || canAttestRequirement(req))) {
           merged[req.id] = {
             decision: d.decision,
             context: String(d.context || '').trim(),
             reviewedAt: new Date().toISOString(),
+            matchProfileRevision: application.matchProfileRevision,
+            matchVersion: matchAnalysis.schemaVersion,
             snapshot: {
               requirement: req.requirement,
               importance: req.importance,
@@ -238,6 +256,8 @@ export default function MatchAnalysis({ application, setApplication }) {
               relationship: req.relationship,
             },
           };
+        } else {
+          delete merged[req.id];
         }
       }
 
@@ -264,12 +284,12 @@ export default function MatchAnalysis({ application, setApplication }) {
         description={`${jobAnalysis.job.title || 'Job'} at ${jobAnalysis.job.company || 'Company'}`}
         actions={
           <div className="button-row">
-            {reviewableRequirements.length > 0 && applicationId && (
+            {!legacyMatch && reviewableRequirements.length > 0 && applicationId && (
               <Button variant="secondary" onClick={() => setIsReviewOpen(true)}>
                 Review Requirements ({reviewableRequirements.length})
               </Button>
             )}
-            <Button onClick={handleGeneratePackage} size="lg">
+            <Button onClick={handleGeneratePackage} size="lg" disabled={legacyMatch}>
               Generate Application Package
             </Button>
           </div>
@@ -282,29 +302,49 @@ export default function MatchAnalysis({ application, setApplication }) {
         </div>
       )}
 
+      {legacyMatch && <Card><p role="alert">This saved match uses the previous scoring method. Re-run Match Analysis to use evidence-based coverage.</p><Button to={applicationPath('job',applicationId)}>Refresh Match</Button></Card>}
       <AiStatusBanner matchAnalysis={matchAnalysis} />
 
       <div className="analysis-overview">
         <Card>
-          <p className="stat-label">Overall Match</p>
-          <p className="match-value">{matchAnalysis.overallScore}%</p>
+          <p className="stat-label">{legacyMatch?'Legacy score':'Confirmed requirement coverage'}</p>
+          <p className="match-value">{matchAnalysis.overallScore == null?'Not enough requirements':`${matchAnalysis.overallScore}%`}</p>
+          {!legacyMatch && <p>{matchAnalysis.requiredConfirmed} of {matchAnalysis.requiredCount} required · {matchAnalysis.confirmedCount} of {(matchAnalysis.applicableCount ?? matchAnalysis.requirements.length)} applicable directly supported</p>}
+          {!legacyMatch && matchAnalysis.excludedCount > 0 && <p role="status">{matchAnalysis.excludedCount} extracted item(s) excluded because wording could not be located in the saved job posting. Review the original posting.</p>}
+          {!legacyMatch && <p>Required coverage: {matchAnalysis.requiredScore == null ? "N/A" : `${matchAnalysis.requiredScore}%`} · Preferred coverage: {matchAnalysis.preferredScore == null ? "N/A" : `${matchAnalysis.preferredScore}%`}</p>}
+          {!legacyMatch && <p className="requirement-explanation">This is a profile comparison, not an ATS score, hiring probability or eligibility decision. Counts are for normalized requirements. Related and uncertain requirements receive no confirmed credit.</p>}
           <div className="match-track">
             <div
               className="match-fill"
-              style={{ width: `${matchAnalysis.overallScore}%` }}
+              style={{ width: `${matchAnalysis.overallScore ?? 0}%` }}
             />
           </div>
         </Card>
+        {!legacyMatch && <Card>
+          <p className="stat-label">Estimated capability fit</p>
+          <p className="match-value">{matchAnalysis.fitScore == null?'Not enough requirements':`${matchAnalysis.fitScore}%`}</p>
+          <p>Deterministic evidence only: {matchAnalysis.baseFitScore==null?'N/A':`${matchAnalysis.baseFitScore}%`}. Reviewed semantic relationships may increase the estimate, never confirmed coverage.</p>
+          <p className="requirement-explanation">A heuristic, not a hiring probability. Full direct evidence earns 100%; partial or related evidence earns limited credit. Separate AI review can contribute 15–45% depending on relationship and source, capped at 35% for scoped or critical requirements. The strongest credit wins; no stacking. Critical gaps remain unresolved.</p>
+        </Card>}
       </div>
+      {!legacyMatch && <Card>
+        <h2>Assessment scope</h2>
+        <p>{matchAnalysis.normalizationMode==='source-sections'?'Requirements were normalized from explicit qualification sections of the original posting. Simple AND lists are separated; OR alternatives and scoped requirements stay together. Review mandatory conditions elsewhere in the original posting.':'This posting uses grounded extracted requirements (or a legacy analysis). Review the original posting for missed or ambiguous clauses.'}</p>
+        {matchAnalysis.manualConditions?.length>0 && <><h3>Conditions to review personally (not scored)</h3><ul>{matchAnalysis.manualConditions.map((condition,i)=><li key={i}>{condition}</li>)}</ul></>}
+      </Card>}
+      {!legacyMatch && matchAnalysis.criticalGaps?.length>0 && <div className="page-section">
+        <h2>Critical requirements not confirmed</h2>
+        <ul className="check-list">{matchAnalysis.criticalGaps.map(r=><li key={getRequirementId(r)}>{r.requirement}</li>)}</ul><p>See each requirement below for evidence and the conditions that remain unconfirmed.</p>
+      </div>}
 
       <div className="analysis-grid">
         <Card>
           <h2>Breakdown</h2>
           <div className="breakdown-list">
-            {Object.entries(matchAnalysis.breakdown).map(([key, value]) => (
+            {Object.entries(matchAnalysis.breakdown || {}).map(([key, value]) => (
               <div className="breakdown-item" key={key}>
                 <span>{key}</span>
-                <span>{value}%</span>
+                <span>{value == null ? 'Not applicable' : `${value}%`}</span>
               </div>
             ))}
           </div>
@@ -312,47 +352,17 @@ export default function MatchAnalysis({ application, setApplication }) {
       </div>
 
       <div className="page-section">
-        <h2>Strong Matches</h2>
-        <RequirementList items={matchAnalysis.strongMatches} reviewsById={reviews} />
-      </div>
-
-      <div className="page-section">
-        <h2>Related &amp; Transferable</h2>
-        <RequirementList
-          items={matchAnalysis.relatedOrTransferable || []}
-          reviewsById={reviews}
-        />
-      </div>
-
-      <div className="page-section">
         <h2>All Requirements</h2>
-        <RequirementList items={matchAnalysis.requirements} reviewsById={reviews} />
-      </div>
-
-      <div className="analysis-grid">
-        <Card>
-          <h2>Missing Requirements</h2>
-          <RequirementList
-            items={matchAnalysis.missingRequirements}
-            reviewsById={reviews}
-          />
-        </Card>
-
-        <Card>
-          <h2>Partial Matches</h2>
-          <RequirementList
-            items={matchAnalysis.partialMatches}
-            reviewsById={reviews}
-          />
-        </Card>
-      </div>
-
-      <div className="page-section">
-        <h2>Unverified Requirements</h2>
-        <RequirementList
-          items={matchAnalysis.unverifiedRequirements}
-          reviewsById={reviews}
-        />
+        <p>{matchAnalysis.confirmedCount??0} confirmed · {matchAnalysis.missingRequirements?.length??0} required gaps · {matchAnalysis.partialMatches?.length??0} with partial or related fit evidence</p>
+        <label htmlFor="requirement-filter">Show requirements</label>
+        <select id="requirement-filter" value={requirementFilter} onChange={e=>setRequirementFilter(e.target.value)}>
+          <option value="all">All requirements</option>
+          <option value="confirmed">Confirmed</option>
+          <option value="related">Related / partial / AI suggestions</option>
+          <option value="gaps">Not confirmed</option>
+          <option value="unverified">Unverified</option>
+        </select>
+        <RequirementList items={displayedRequirements} reviewsById={reviews} emptyText="No requirements in this category." />
       </div>
 
       <div className="page-section">

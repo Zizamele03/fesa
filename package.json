@@ -11,7 +11,10 @@
     "test": "vitest run",
     "server": "node server/index.mjs",
     "test:foundation": "node --test tests/foundation.test.mjs",
-    "test:storage-browser": "node tests/storage.browser.mjs"
+    "test:storage-browser": "node tests/storage.browser.mjs",
+    "test:intelligence": "node --test tests/intelligence.test.mjs",
+    "test:match-consistency": "node --test tests/matchConsistency.test.mjs",
+    "test:semantic-calibration": "node --test tests/semanticCalibration.test.mjs"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.9.0",

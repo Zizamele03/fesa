@@ -149,28 +149,34 @@ export default function ApplicationPackage({ application, setApplication }) {
       const attestedSkills = getAttestedSkills(
         application.matchAnalysis,
         application.requirementReviews,
+        application.matchProfileRevision,
       );
 
-      const rawResume = await generateResume({
+      let rawResume; let generationMode='ai';
+      try { rawResume = await generateResume({
         profile,
         jobAnalysis: applicationJobAnalysis(application),
         matchAnalysis: application.matchAnalysis || null,
         userAttestedSkills: attestedSkills,
-      });
+      }); } catch {
+        generationMode='local';
+        rawResume={experience:profile.experience,projects:profile.projects,education:profile.education,certifications:profile.certifications,achievements:profile.achievements};
+      }
 
       const augmentedRaw = mergeAttestedSkillsIntoResume(rawResume, attestedSkills);
 
       const { resume: validatedResume, violations: found } =
         validateResumeAgainstProfile(profile, augmentedRaw, {
           referencesIncluded: Boolean(application.generatedResume?.referencesIncluded),
+          matchAnalysis: application.matchAnalysis,
           userAttestedSkills: attestedSkills,
         });
 
-      setResumeViolations(found);
+      setResumeViolations([...found,...Array.from({length:Math.min(500,Math.max(0,rawResume.providerAdjustedCount||0))},()=>({reason:"Provider proposal adjusted"}))]);
 
       await checkCurrentInputs();
       await saveApplicationPatch({
-        generatedResume: validatedResume,
+        generatedResume: {...validatedResume,generationMode},
         resumeNeedsReview: false,
         resumeProfileRevision: revision,
       });
@@ -199,7 +205,8 @@ export default function ApplicationPackage({ application, setApplication }) {
     const toSave = { ...resumeDraft, userEdited: true, userReviewed: false };
 
     try {
-      await saveApplicationPatch({ generatedResume: toSave });
+      await checkCurrentInputs();
+      await saveApplicationPatch({ generatedResume: {...toSave,claimEvidence:[]}, resumeNeedsReview:true });
       setIsEditingResume(false);
       setResumeDraft(null);
     } catch (err) {
@@ -247,7 +254,8 @@ export default function ApplicationPackage({ application, setApplication }) {
     setLetterViolations([]);
     try {
       await checkCurrentInputs();
-      const rawLetter = await generateCoverLetter({
+      let rawLetter; let generationMode='ai';
+      try { rawLetter = await generateCoverLetter({
         profile,
         jobAnalysis: applicationJobAnalysis(application),
         matchAnalysis: application.matchAnalysis || null,
@@ -255,16 +263,17 @@ export default function ApplicationPackage({ application, setApplication }) {
         jobTitle: application.jobTitle,
         tone: letterTone,
         length: letterLength,
-      });
+      }); } catch { generationMode='local'; rawLetter={}; }
       const { coverLetter: validatedLetter, violations: found } =
         validateCoverLetterAgainstProfile(profile, rawLetter, {
           company: application.company,
           jobTitle: application.jobTitle,
+          tone: letterTone, length: letterLength, matchAnalysis: application.matchAnalysis,
         });
-      setLetterViolations(found);
+      setLetterViolations([...found,...Array.from({length:Math.min(500,Math.max(0,rawLetter.providerAdjustedCount||0))},()=>({reason:"Provider proposal adjusted"}))]);
       await checkCurrentInputs();
       await saveApplicationPatch({
-        coverLetter: validatedLetter,
+        coverLetter: {...validatedLetter,generationMode},
         letterNeedsReview: false,
         letterProfileRevision: revision,
       });
@@ -324,7 +333,8 @@ export default function ApplicationPackage({ application, setApplication }) {
       signoff: letterDraft.signoff,
     };
     try {
-      await saveApplicationPatch({ coverLetter: updated });
+      await checkCurrentInputs();
+      await saveApplicationPatch({ coverLetter: {...updated,claimEvidence:[]}, letterNeedsReview:true });
       setIsEditingLetter(false);
       setLetterDraft(null);
     } catch (error) {
@@ -401,7 +411,7 @@ export default function ApplicationPackage({ application, setApplication }) {
         actions={<Button variant="secondary" to={applicationPath('job', application.id)}>Job Analysis</Button>}
       />
       {matchStale && (
-        <Card><p role="alert">This match was created before revision tracking or your Career Profile has changed. Re-run the match before generating documents.</p>
+        <Card><p role="alert">This match uses an older engine or your Career Profile has changed. Re-run the match before generating documents.</p>
           <Button to={applicationPath('job', application.id)}>Refresh Match</Button></Card>
       )}
       {(resumeStale || letterStale) && (
@@ -447,6 +457,7 @@ export default function ApplicationPackage({ application, setApplication }) {
           )}
         </div>
 
+        {resume?.generationMode === "local" && <p role="status">AI was unavailable or returned invalid data. This draft uses your saved profile locally. Review and edit it before submission.</p>}
         {resumeError && (
           <div className="profile-status">
             <ErrorState title="Resume generation failed" message={resumeError} />
@@ -460,7 +471,7 @@ export default function ApplicationPackage({ application, setApplication }) {
               <p>
                 {resumeViolations.length} item
                 {resumeViolations.length === 1 ? '' : 's'} removed because they
-                could not be verified against your Career Profile.
+                were not directly source-backed and were replaced or omitted. Review the resulting document.
               </p>
             </Card>
           </div>
@@ -590,11 +601,11 @@ export default function ApplicationPackage({ application, setApplication }) {
             </FormField>
           </div>
           <p className="letter-preferences-hint">
-            Tone and length affect style, not facts. All candidate information is
-            validated against your Career Profile.
+            Tone and length affect the structure and selection of source-backed statements. Review the letter and personalize it before submission.
           </p>
         </Card>
 
+        {letter?.generationMode === "local" && <p role="status">AI was unavailable or returned invalid data. This is a local, source-based cover letter draft.</p>}
         {letterError && (
           <div className="profile-status">
             <ErrorState
@@ -611,7 +622,7 @@ export default function ApplicationPackage({ application, setApplication }) {
               <p>
                 {letterViolations.length} sentence
                 {letterViolations.length === 1 ? '' : 's'} removed because they
-                could not be verified against your Career Profile.
+                were not directly source-backed and were replaced or omitted. Review the resulting document.
               </p>
             </Card>
           </div>
@@ -701,7 +712,7 @@ export default function ApplicationPackage({ application, setApplication }) {
             </div>
 
             <p className="letter-preferences-hint">
-              Edits are saved as-is. Manual edits are not re-validated against
+              Edits are saved as a draft and require your explicit approval before export. They are not independently verified against
               your Career Profile.
             </p>
           </Card>

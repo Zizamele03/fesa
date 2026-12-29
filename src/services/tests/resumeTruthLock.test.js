@@ -132,11 +132,12 @@ describe('Resume Truth Lock', () => {
       ],
     });
     const result = validateResumeAgainstProfile(profile(), resume);
-    expect(result.resume.experience).toHaveLength(0);
+    expect(result.resume.experience).toHaveLength(1);
+    expect(result.resume.experience[0].company).toBe('Brightpath Software');
     expect(result.violations).toHaveLength(1);
   });
 
-  it('keeps legitimate bullets that rewrite profile content', () => {
+  it('falls back to the complete original bullet rather than an unverified rewrite', () => {
     const resume = emptyResume({
       experience: [
         {
@@ -150,7 +151,8 @@ describe('Resume Truth Lock', () => {
     });
     const result = validateResumeAgainstProfile(profile(), resume);
     expect(result.resume.experience).toHaveLength(1);
-    expect(result.resume.experience[0].bullets.length).toBeGreaterThan(0);
+    expect(result.resume.experience[0].bullets).toContain('Developed REST APIs using Node.js and JavaScript.');
+    expect(result.resume.experience[0].bullets).not.toContain('Built and maintained REST APIs using Node.js and JavaScript.');
   });
 
   it('rejects bullets that fabricate a metric', () => {

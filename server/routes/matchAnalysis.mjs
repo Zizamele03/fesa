@@ -28,6 +28,10 @@ function sanitizeList(items, max) {
       type: typeof item.type === 'string' ? item.type.slice(0, 100) : '',
       importance: item.importance === 'preferred' ? 'preferred' : 'required',
       sourceType: typeof item.sourceType === 'string' ? item.sourceType.slice(0, 100) : '',
+      kind: item.kind==='named'?'named':'activity',
+      context: typeof item.context==='string'?item.context.slice(0,100):'',
+      critical: item.critical===true,
+      facets: Array.isArray(item.facets)?item.facets.slice(0,12).filter(f=>typeof f?.label==='string'&&f.label.length<=400).map(f=>({label:f.label,kind:typeof f.kind==='string'?f.kind.slice(0,30):''})):[],
     });
     if (out.length >= max) break;
   }
@@ -55,10 +59,11 @@ router.post('/suggest-relationships', async (req, res) => {
       return res.status(200).json({
         success: true,
         suggestions: [],
+        reviewComplete:true,
       });
     }
 
-    const { suggestions } = await suggestRelatedRequirements({
+    const { suggestions, reviewComplete } = await suggestRelatedRequirements({
       requirements: cleanRequirements,
       evidence: cleanEvidence,
     });
@@ -66,6 +71,7 @@ router.post('/suggest-relationships', async (req, res) => {
     return res.status(200).json({
       success: true,
       suggestions,
+      reviewComplete,
     });
   } catch {
     // Deterministic matching on the frontend must not be interrupted by AI failure.

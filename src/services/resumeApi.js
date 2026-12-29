@@ -1,4 +1,4 @@
-import { profileForGeneration } from './aiProfileData.js';
+import { profileForGeneration, matchForGeneration } from './aiProfileData.js';
 
 export async function generateResume({
   profile,
@@ -15,8 +15,8 @@ export async function generateResume({
       body: JSON.stringify({
         profile: profileForGeneration(profile),
         jobAnalysis,
-        matchAnalysis,
-        userAttestedSkills,
+        matchAnalysis: matchForGeneration(matchAnalysis),
+        userAttestedSkills: userAttestedSkills.map(({skill,category,requirementId})=>({skill,category,requirementId})),
       }),
     });
   } catch {
@@ -41,5 +41,5 @@ export async function generateResume({
     throw error;
   }
 
-  return data.resume;
+  return { ...data.resume, providerAdjustedCount: Number(data.adjustedCount)||0 };
 }

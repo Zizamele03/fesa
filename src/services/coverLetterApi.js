@@ -1,4 +1,4 @@
-import { profileForGeneration } from './aiProfileData.js';
+import { profileForGeneration, matchForGeneration } from './aiProfileData.js';
 
 export async function generateCoverLetter({
   profile,
@@ -18,7 +18,7 @@ export async function generateCoverLetter({
       body: JSON.stringify({
         profile: profileForGeneration(profile),
         jobAnalysis,
-        matchAnalysis,
+        matchAnalysis: matchForGeneration(matchAnalysis),
         company,
         jobTitle,
         tone,
@@ -47,5 +47,5 @@ export async function generateCoverLetter({
     throw error;
   }
 
-  return data.coverLetter;
+  return { ...data.coverLetter, providerAdjustedCount: Number(data.adjustedCount)||0 };
 }

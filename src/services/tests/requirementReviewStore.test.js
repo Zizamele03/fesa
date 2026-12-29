@@ -145,13 +145,13 @@ describe('Phase F — mergeAttestedSkillsIntoResume', () => {
     expect(tools.items).toContain('Kubernetes');
   });
 
-  it('creates a new group for unfamiliar categories', () => {
+  it('rejects unknown categories instead of treating arbitrary requirements as skills', () => {
     const merged = mergeAttestedSkillsIntoResume(resume(), [
       { skill: 'Terraform', category: 'skills.infrastructure', importance: 'required' },
     ]);
     const group = merged.skillGroups.find((g) => g.label === 'Additional Skills');
-    expect(group).toBeTruthy();
-    expect(group.items).toContain('Terraform');
+    expect(group).toBeUndefined();
+    expect(merged.skillGroups[0].items).toEqual(['Git']);
   });
 
   it('does not duplicate existing skills', () => {

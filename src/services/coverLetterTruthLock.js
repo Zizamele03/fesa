@@ -1,118 +1,34 @@
-import { getProfileTextSources } from './truthLock.js';
-import {
-  collectKnownEntities,
-  buildTrustedTerms,
-  validateTextAgainstSource,
-  splitIntoSentences,
-} from './claimExtraction.js';
+import { clean, list, exactExcerpt } from './evidenceModel.js';
+import { coverLetterFacts, letterShell, selectOfferedFacts, TRUTH_LOCK_VERSION } from './documentEvidence.js';
 
-function validateProseField(
-  text,
-  sourceText,
-  knownEntities,
-  trustedTerms,
-  fieldName,
-  violations,
-) {
-  if (!text || typeof text !== 'string') return '';
-
-  const sentences = splitIntoSentences(text);
-  const valid = [];
-
-  for (const sentence of sentences) {
-    const { supported, missing } = validateTextAgainstSource(
-      sentence,
-      sourceText,
-      knownEntities,
-      trustedTerms,
-    );
-    if (supported) {
-      valid.push(sentence);
-    } else {
-      violations.push({
-        field: fieldName,
-        claim: sentence,
-        reason: `Removed sentence with unsupported terms: ${missing.join(', ')}`,
-      });
-    }
+export function validateCoverLetterAgainstProfile(profile,coverLetter,context={}) {
+  if(!profile||!coverLetter||typeof profile!=='object'||typeof coverLetter!=='object')throw new Error('Career Profile and cover letter are required.');
+  const facts=coverLetterFacts(profile,context.matchAnalysis);
+  const shell=letterShell(context,profile.personal?.fullName);
+  const violations=[],claimEvidence=[];
+  const reject=(field,claim)=>violations.push({field,claim,reason:'Wording was not an offered source-backed statement; safe wording used instead.'});
+  for(const field of ['greeting','opening','closing','signoff']){
+    if(clean(coverLetter[field])&&!exactExcerpt(coverLetter[field],shell[field]))reject(field,coverLetter[field]);
   }
-
-  return valid.join(' ');
-}
-
-export function validateCoverLetterAgainstProfile(
-  profile,
-  coverLetter,
-  context = {},
-) {
-  if (!profile || typeof profile !== 'object') {
-    throw new Error('Career Profile is required for truth validation.');
+  const targetCount=context.length==='short'?2:context.length==='detailed'?6:4;
+  const chosen=[];
+  for(const [i,paragraph] of list(coverLetter.body).entries()){
+    const selected=selectOfferedFacts(paragraph,facts);
+    if(!selected.length){if(clean(paragraph))reject('body['+i+']',paragraph);continue;}
+    for(const fact of selected)if(!chosen.some(f=>f.text===fact.text))chosen.push(fact);
   }
-  if (!coverLetter || typeof coverLetter !== 'object') {
-    throw new Error('Cover letter is required for truth validation.');
+  // Keep document usable even if the AI invents every body sentence. Choose
+  // relevant already-constructed statements, not a second unbounded AI call.
+  for(const fact of facts) {
+    if(chosen.length>=targetCount)break;
+    if(!chosen.some(f=>f.text===fact.text))chosen.push(fact);
   }
-
-  const knownEntities = collectKnownEntities(profile);
-  const trustedTerms = buildTrustedTerms(context);
-
-  // Also add context terms to knownEntities so they are extracted as terms
-  // and then skipped via trustedTerms.
-  for (const term of trustedTerms) knownEntities.add(term);
-
-  const sourceText = getProfileTextSources(profile)
-    .map((s) => s.text)
-    .join(' ');
-  const violations = [];
-
-  const validated = {
-    schemaVersion: 1,
-    greeting: coverLetter.greeting || 'Dear Hiring Manager,',
-    opening: validateProseField(
-      coverLetter.opening,
-      sourceText,
-      knownEntities,
-      trustedTerms,
-      'opening',
-      violations,
-    ),
-    body: (coverLetter.body || [])
-      .map((paragraph, index) =>
-        validateProseField(
-          paragraph,
-          sourceText,
-          knownEntities,
-          trustedTerms,
-          `body[${index}]`,
-          violations,
-        ),
-      )
-      .filter(Boolean),
-    closing: validateProseField(
-      coverLetter.closing,
-      sourceText,
-      knownEntities,
-      trustedTerms,
-      'closing',
-      violations,
-    ),
-    signoff: coverLetter.signoff || '',
-  };
-
-  const hasContent =
-    validated.opening || validated.body.length > 0 || validated.closing;
-
-  if (!hasContent) {
-    throw new Error(
-      'The generated letter could not be verified against your Career Profile.',
-    );
+  const safe=chosen.slice(0,targetCount);
+  const body=[];
+  for(let i=0;i<safe.length;i+=2){
+    const group=safe.slice(i,i+2);
+    body.push(group.map(f=>f.text).join(' '));
+    group.forEach(f=>claimEvidence.push({field:'body.'+(body.length-1),text:f.text,evidence:f.evidence}));
   }
-
-  return {
-    coverLetter: validated,
-    violations,
-    stats: {
-      violationCount: violations.length,
-      cleaned: violations.length > 0,
-    },
-  };
+  return {coverLetter:{schemaVersion:1,truthLockVersion:TRUTH_LOCK_VERSION,...shell,body,claimEvidence},violations,stats:{violationCount:violations.length,cleaned:violations.length>0}};
 }

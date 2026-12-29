@@ -1,123 +1,134 @@
-Fesa project tree after patch (source, docs and config; no dependencies, builds or private env).
-
-fesa/.env.example
-fesa/.gitignore
-fesa/README.md
-fesa/docs/Dev_Prompt_Blueprint.md
-fesa/docs/Development_Roadmap.md
-fesa/docs/Fesa_Fine_Tuning_Roadmap.md
-fesa/docs/Fesa_Finish_Roadmap.md
-fesa/docs/MVP_V1.md
-fesa/docs/diagram.png
-fesa/eslint.config.js
-fesa/index.html
-fesa/package-lock.json
-fesa/package.json
-fesa/public/favicon.svg
-fesa/public/icons.svg
-fesa/server/app.mjs
-fesa/server/index.mjs
-fesa/server/middleware/apiBudget.mjs
-fesa/server/routes/careerProfile.mjs
-fesa/server/routes/coverLetter.mjs
-fesa/server/routes/jobAnalysis.mjs
-fesa/server/routes/matchAnalysis.mjs
-fesa/server/routes/resume.mjs
-fesa/server/services/aiProvider.mjs
-fesa/server/services/careerProfileExtractor.mjs
-fesa/server/services/coverLetterGenerator.mjs
-fesa/server/services/jobAnalysisExtractor.mjs
-fesa/server/services/matchSuggestionExtractor.mjs
-fesa/server/services/resumeGenerator.mjs
-fesa/server/utils/aiRouteError.mjs
-fesa/server/utils/coverLetterValidator.mjs
-fesa/server/utils/jobAnalysisValidator.mjs
-fesa/server/utils/matchSuggestionValidator.mjs
-fesa/server/utils/resumeValidator.mjs
-fesa/server/utils/schemaValidator.mjs
-fesa/src/App.css
-fesa/src/App.jsx
-fesa/src/components/AppShell.jsx
-fesa/src/components/Badge.jsx
-fesa/src/components/Button.jsx
-fesa/src/components/Card.jsx
-fesa/src/components/CoverLetterPreview.jsx
-fesa/src/components/EmptyState.jsx
-fesa/src/components/ErrorState.jsx
-fesa/src/components/FormField.jsx
-fesa/src/components/GeneratedCoverLetter.css
-fesa/src/components/GeneratedCoverLetter.jsx
-fesa/src/components/GeneratedResume.css
-fesa/src/components/GeneratedResume.jsx
-fesa/src/components/LoadingState.jsx
-fesa/src/components/PageHeader.jsx
-fesa/src/components/RequirementReviewModal.css
-fesa/src/components/RequirementReviewModal.jsx
-fesa/src/components/ResumeEditor.css
-fesa/src/components/ResumeEditor.jsx
-fesa/src/components/ResumePreview.jsx
-fesa/src/components/ResumeUploader.css
-fesa/src/components/ResumeUploader.jsx
-fesa/src/components/SavedApplicationRoute.jsx
-fesa/src/components/SectionCard.jsx
-fesa/src/components/Sidebar.jsx
-fesa/src/components/pdf/CoverLetterDocument.jsx
-fesa/src/components/pdf/ResumeDocument.jsx
-fesa/src/components/profile/ProfileEditor.css
-fesa/src/components/profile/ProfileEditor.jsx
-fesa/src/data/careerProfileSchema.js
-fesa/src/data/demoData.js
-fesa/src/hooks/useUnsavedChanges.js
-fesa/src/index.css
-fesa/src/main.jsx
-fesa/src/pages/ApplicationPackage.jsx
-fesa/src/pages/CareerProfile.css
-fesa/src/pages/CareerProfile.jsx
-fesa/src/pages/Dashboard.jsx
-fesa/src/pages/JobAnalysis.jsx
-fesa/src/pages/MatchAnalysis.css
-fesa/src/pages/MatchAnalysis.jsx
-fesa/src/pages/NewApplication.jsx
-fesa/src/services/ai-service.js
-fesa/src/services/aiMatchMerge.js
-fesa/src/services/aiProfileData.js
-fesa/src/services/aliasMap.js
-fesa/src/services/applicationFreshness.js
-fesa/src/services/applicationNavigation.js
-fesa/src/services/applicationStore.js
-fesa/src/services/careerProfileApi.js
-fesa/src/services/careerProfileStore.js
-fesa/src/services/claimExtraction.js
-fesa/src/services/claimValidator.js
-fesa/src/services/coverLetterApi.js
-fesa/src/services/coverLetterTruthLock.js
-fesa/src/services/documentParser.js
-fesa/src/services/indexedDb.js
-fesa/src/services/jobAnalysisApi.js
-fesa/src/services/matchEngine.js
-fesa/src/services/matchSuggestionApi.js
-fesa/src/services/pdfExport.js
-fesa/src/services/profileTransfer.js
-fesa/src/services/relatedTechnologies.js
-fesa/src/services/requirementReviewStore.js
-fesa/src/services/resumeApi.js
-fesa/src/services/resumeTruthLock.js
-fesa/src/services/settingsStore.js
-fesa/src/services/tests/aiMatchMerge.test.js
-fesa/src/services/tests/classificationRegression.test.js
-fesa/src/services/tests/coverLetterTruthLock.test.js
-fesa/src/services/tests/matchEngine.test.js
-fesa/src/services/tests/pdfExport.test.js
-fesa/src/services/tests/referencesRegression.test.js
-fesa/src/services/tests/requirementReviewStore.test.js
-fesa/src/services/tests/resumeSummaryRegression.test.js
-fesa/src/services/tests/resumeTruthLock.test.js
-fesa/src/services/tests/truthLock.test.js
-fesa/src/services/tests/urlValidation.test.js
-fesa/src/services/truthLock.js
-fesa/src/utils/importedProfileValidator.js
-fesa/src/utils/resumeSectionOrder.js
-fesa/src/utils/urlValidation.js
-fesa/tests/foundation.test.mjs
-fesa/tests/storage.browser.mjs
-fesa/vite.config.js
+fesa/
+  .env.example
+  .gitignore
+  README.md
+  docs/Dev_Prompt_Blueprint.md
+  docs/Development_Roadmap.md
+  docs/Fesa_Fine_Tuning_Roadmap.md
+  docs/Fesa_Finish_Roadmap.md
+  docs/MVP_V1.md
+  docs/diagram.png
+  eslint.config.js
+  index.html
+  package-lock.json
+  package.json
+  public/favicon.svg
+  public/icons.svg
+  server/app.mjs
+  server/index.mjs
+  server/middleware/apiBudget.mjs
+  server/routes/careerProfile.mjs
+  server/routes/coverLetter.mjs
+  server/routes/jobAnalysis.mjs
+  server/routes/matchAnalysis.mjs
+  server/routes/resume.mjs
+  server/services/aiProvider.mjs
+  server/services/careerProfileExtractor.mjs
+  server/services/coverLetterGenerator.mjs
+  server/services/jobAnalysisExtractor.mjs
+  server/services/matchSuggestionExtractor.mjs
+  server/services/resumeGenerator.mjs
+  server/utils/aiRouteError.mjs
+  server/utils/coverLetterValidator.mjs
+  server/utils/extractionGrounding.mjs
+  server/utils/jobAnalysisValidator.mjs
+  server/utils/matchSuggestionValidator.mjs
+  server/utils/resumeValidator.mjs
+  server/utils/schemaValidator.mjs
+  src/App.css
+  src/App.jsx
+  src/components/AppShell.jsx
+  src/components/Badge.jsx
+  src/components/Button.jsx
+  src/components/Card.jsx
+  src/components/CoverLetterPreview.jsx
+  src/components/EmptyState.jsx
+  src/components/ErrorState.jsx
+  src/components/FormField.jsx
+  src/components/GeneratedCoverLetter.css
+  src/components/GeneratedCoverLetter.jsx
+  src/components/GeneratedResume.css
+  src/components/GeneratedResume.jsx
+  src/components/LoadingState.jsx
+  src/components/PageHeader.jsx
+  src/components/RequirementReviewModal.css
+  src/components/RequirementReviewModal.jsx
+  src/components/ResumeEditor.css
+  src/components/ResumeEditor.jsx
+  src/components/ResumePreview.jsx
+  src/components/ResumeUploader.css
+  src/components/ResumeUploader.jsx
+  src/components/SavedApplicationRoute.jsx
+  src/components/SectionCard.jsx
+  src/components/Sidebar.jsx
+  src/components/pdf/CoverLetterDocument.jsx
+  src/components/pdf/ResumeDocument.jsx
+  src/components/profile/ProfileEditor.css
+  src/components/profile/ProfileEditor.jsx
+  src/data/careerProfileSchema.js
+  src/data/demoData.js
+  src/hooks/useUnsavedChanges.js
+  src/index.css
+  src/main.jsx
+  src/pages/ApplicationPackage.jsx
+  src/pages/CareerProfile.css
+  src/pages/CareerProfile.jsx
+  src/pages/Dashboard.jsx
+  src/pages/JobAnalysis.jsx
+  src/pages/MatchAnalysis.css
+  src/pages/MatchAnalysis.jsx
+  src/pages/NewApplication.jsx
+  src/services/ai-service.js
+  src/services/aiMatchMerge.js
+  src/services/aiProfileData.js
+  src/services/aliasMap.js
+  src/services/applicationFreshness.js
+  src/services/applicationNavigation.js
+  src/services/applicationStore.js
+  src/services/careerProfileApi.js
+  src/services/careerProfileStore.js
+  src/services/claimExtraction.js
+  src/services/claimValidator.js
+  src/services/coverLetterApi.js
+  src/services/coverLetterTruthLock.js
+  src/services/documentEvidence.js
+  src/services/documentParser.js
+  src/services/evidenceModel.js
+  src/services/experienceDuration.js
+  src/services/indexedDb.js
+  src/services/jobAnalysisApi.js
+  src/services/jobRequirements.js
+  src/services/matchEngine.js
+  src/services/matchSuggestionApi.js
+  src/services/pdfExport.js
+  src/services/postingRequirements.js
+  src/services/profileTransfer.js
+  src/services/relatedTechnologies.js
+  src/services/requirementFacets.js
+  src/services/requirementReviewStore.js
+  src/services/resumeApi.js
+  src/services/resumeTruthLock.js
+  src/services/semanticAssessmentCache.js
+  src/services/semanticPolicy.js
+  src/services/settingsStore.js
+  src/services/tests/aiMatchMerge.test.js
+  src/services/tests/classificationRegression.test.js
+  src/services/tests/coverLetterTruthLock.test.js
+  src/services/tests/matchEngine.test.js
+  src/services/tests/pdfExport.test.js
+  src/services/tests/referencesRegression.test.js
+  src/services/tests/requirementReviewStore.test.js
+  src/services/tests/resumeSummaryRegression.test.js
+  src/services/tests/resumeTruthLock.test.js
+  src/services/tests/truthLock.test.js
+  src/services/tests/urlValidation.test.js
+  src/services/truthLock.js
+  src/utils/importedProfileValidator.js
+  src/utils/resumeSectionOrder.js
+  src/utils/urlValidation.js
+  tests/foundation.test.mjs
+  tests/intelligence.test.mjs
+  tests/matchConsistency.test.mjs
+  tests/semanticCalibration.test.mjs
+  tests/storage.browser.mjs
+  vite.config.js

@@ -1,5 +1,6 @@
 import express from 'express';
 import { sendAiRouteError } from '../utils/aiRouteError.mjs';
+import { validateCoverLetterAgainstProfile } from '../../src/services/coverLetterTruthLock.js';
 import { generateCoverLetter } from '../services/coverLetterGenerator.mjs';
 import { validateCoverLetterRequest } from '../utils/coverLetterValidator.mjs';
 
@@ -25,11 +26,13 @@ router.post('/generate', async (req, res) => {
       });
     }
 
-    const coverLetter = await generateCoverLetter(validation.values);
+    const proposal = await generateCoverLetter(validation.values);
+    const {coverLetter,violations}=validateCoverLetterAgainstProfile(validation.values.profile,proposal,validation.values);
 
     return res.status(200).json({
       success: true,
       coverLetter,
+      adjustedCount: violations.length,
     });
   } catch (error) {
     return sendAiRouteError(res, error, 'We could not generate your cover letter. Please try again.');

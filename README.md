@@ -2,7 +2,7 @@
 
 Fesa is a local-first job application assistant that creates a reusable Career Profile, analyzes job opportunities, and generates tailored resumes and cover letters.
 
-**Core principle:** improve the presentation of genuine candidate information, never invent facts. The current matching and factual-validation algorithms still require Phase 2 refinement. Always review generated documents before submitting.
+**Core principle:** improve the presentation of genuine candidate information, never invent facts. The matching and factual-validation algorithms are conservative and require real-world review before launch. Always review generated documents before submitting.
 
 ## Stack
 
@@ -70,3 +70,16 @@ Fesa parses uploaded files locally, then sends editable extracted resume text to
 ## Current status
 
 See `docs/Fesa_Finish_Roadmap.md` for the final four-phase plan. Original development and fine-tuning roadmaps are retained as historical references.
+
+### Intelligence & Truth Lock (Patch 02)
+
+Run `npm run test:intelligence` alongside the foundation suite. New matches use evidence-based coverage of actual extracted requirements, not a hiring probability or ATS score. Related and uncertain suggestions are not confirmed matches. Review extracted profiles before use, compare the job requirements to their source posting, and always read generated documents before submitting. AI chooses source-backed statements; unsupported rewrites are rejected or replaced with safe local wording. User-edited documents need explicit approval before export. Provider failure uses a local draft, visibly labelled. See `docs/Fesa_Finish_Roadmap.md` for remaining verification and launch steps.
+
+
+### Match consistency (Patch 02.1)
+
+Run `npm run test:match-consistency`. The source posting, rather than the AI's arbitrary requirement grouping, determines scored items when recognized qualification sections exist. An identical current-version job analysis can be reused locally in a new application; matches are always recomputed from the current profile. Confirmed coverage counts directly supported normalized requirements; estimated capability fit adds limited deterministic partial and related credit. Neither metric is an ATS score or probability of employment. Critical gaps and non-scored eligibility/availability conditions require review. Unstructured postings use a more conservative grounded-extraction fallback; inspect the original job posting. Refresh v2 saved matches to use match schema v3 (no IndexedDB migration).
+
+### Semantic intelligence and evidence calibration (Patch 02.2)
+
+Run `npm run test:semantic-calibration` in addition to the previous suites. Match schema v4 separates direct factual coverage from a bounded capability estimate. The optional AI layer proposes source-quoted relationships; a second, separate model assessment reviews them. Both passes can be wrong, and a model's judgement is not factual verification. Only reviewed, validated relationships can increase the estimated fit; they never increase confirmed coverage or authorize generated claims. Scoped requirements retain their duration, production, proficiency and credential gates. Identical completed assessments can be reused locally without additional provider calls; **Refresh AI Assessment** can intentionally request a fresh review. Re-running a match clears application-specific requirement reviews and marks existing documents for review. No new database stores, packages, API keys or paid service required. Match evidence sent to the configured provider is minimized, but free-text evidence may still contain sensitive details. Review your profile before initiating AI analysis.

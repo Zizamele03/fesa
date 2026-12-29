@@ -8,7 +8,8 @@ import ErrorState from '../components/ErrorState.jsx';
 import LoadingState from '../components/LoadingState.jsx';
 import { analyzeJobDescription } from '../services/jobAnalysisApi.js';
 import { applicationPath } from '../services/applicationNavigation.js';
-import { createApplication } from '../services/applicationStore.js';
+import { findReusableJobAnalysis } from '../services/postingRequirements.js';
+import { createApplication, listApplications } from '../services/applicationStore.js';
 
 export default function NewApplication() {
   const [companyName, setCompanyName] = useState('');
@@ -49,7 +50,10 @@ export default function NewApplication() {
     setErrorMessage('');
 
     try {
-      const analysis = reusableAnalysis || await analyzeJobDescription(fields);
+      // Reuse only the job analysis, not the candidate match or documents.
+      // If storage is unavailable, normal analysis remains possible.
+      const savedAnalysis = reusableAnalysis ? null : findReusableJobAnalysis(await listApplications().catch(()=>[]),fields);
+      const analysis = reusableAnalysis || savedAnalysis || await analyzeJobDescription(fields);
 
       if (!mounted.current) return;
       setUnsavedAnalysis({ ...fields, analysis });
@@ -118,7 +122,7 @@ export default function NewApplication() {
               label="Job Description"
               htmlFor="jobDescription"
               required
-              hint="The job description is sent to the AI service for analysis. Remove any confidential or personal information before submitting."
+              hint="New job descriptions are sent to the AI service for analysis. An identical saved posting is reused locally. Remove any confidential or personal information before submitting."
             >
               <textarea
                 id="jobDescription"

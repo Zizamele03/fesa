@@ -66,13 +66,13 @@ function emptyResume(overrides = {}) {
 }
 
 describe('Resume Truth Lock — summary preservation', () => {
-  it('keeps a summary that references profile-verified content', () => {
+  it('keeps the complete source summary', () => {
     const resume = emptyResume({
-      summary: 'Frontend engineer with JavaScript and React experience.',
+      summary: 'Frontend engineer.',
     });
     const result = validateResumeAgainstProfile(profile(), resume);
     expect(result.resume.summary).not.toBe('');
-    expect(result.resume.summary).toContain('JavaScript');
+    expect(result.resume.summary).toBe('Frontend engineer.');
   });
 
   it('falls back to profile.professionalSummary when AI summary is empty', () => {
@@ -81,14 +81,14 @@ describe('Resume Truth Lock — summary preservation', () => {
     expect(result.resume.summary).toBe('Frontend engineer.');
   });
 
-  it('drops only the offending sentence, keeps the rest', () => {
+  it('replaces an unverified combined summary with the original profile summary', () => {
     const resume = emptyResume({
       summary:
         'Frontend engineer with JavaScript experience. Kubernetes specialist with deep Azure expertise.',
     });
     const result = validateResumeAgainstProfile(profile(), resume);
-    // First sentence survives; second is dropped.
-    expect(result.resume.summary).toContain('JavaScript');
+    // A new composite sentence is not independent evidence.
+    expect(result.resume.summary).toBe('Frontend engineer.');
     expect(result.resume.summary).not.toContain('Kubernetes');
     expect(result.resume.summary).not.toContain('Azure');
     expect(result.violations.length).toBeGreaterThan(0);
@@ -103,13 +103,14 @@ describe('Resume Truth Lock — summary preservation', () => {
     expect(result.violations.length).toBeGreaterThan(0);
   });
 
-  it('leaves summary empty when profile has none and AI summary is stripped', () => {
+  it('builds a safe summary from other profile fields when the original is empty', () => {
     const empty = profile({ professionalSummary: '' });
     const resume = emptyResume({
       summary: 'Kubernetes specialist. Terraform expert.',
     });
     const result = validateResumeAgainstProfile(empty, resume);
-    expect(result.resume.summary).toBe('');
+    expect(result.resume.summary).toContain('JavaScript');
+    expect(result.resume.summary).not.toContain('Kubernetes');
   });
 });
 

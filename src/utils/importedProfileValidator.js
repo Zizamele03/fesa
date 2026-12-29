@@ -185,6 +185,7 @@ export function normalizeImportedProfile(input) {
 
   return {
     schemaVersion: 1,
+    ...(candidate.extractionReviewRequired === true ? { extractionReviewRequired: true } : {}),
     personal: normalizePersonal(candidate.personal || empty.personal),
     professionalSummary: asString(
       candidate.professionalSummary,

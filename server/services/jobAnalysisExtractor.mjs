@@ -1,4 +1,5 @@
 import { chatCompletion } from './aiProvider.mjs';
+import { groundJobAnalysis } from '../utils/extractionGrounding.mjs';
 import { normalizeJobAnalysis } from '../utils/jobAnalysisValidator.mjs';
 
 const SYSTEM_PROMPT = `
@@ -24,7 +25,7 @@ Do not add any explanatory text before or after the JSON object.
 
 REQUIRED OUTPUT SHAPE:
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "job": {
     "company": "",
     "title": "",
@@ -32,6 +33,10 @@ REQUIRED OUTPUT SHAPE:
     "employmentType": ""
   },
   "summary": "",
+  "requirements": [
+    { "text": "", "sourceQuote": "", "category": "skills.technical", "importance": "required" }
+  ],
+  "licences": [],
   "educationRequirements": [],
   "experienceRequirements": [],
   "requiredQualifications": [],
@@ -42,6 +47,8 @@ REQUIRED OUTPUT SHAPE:
     "tools": [],
     "frameworks": [],
     "languages": [],
+    "queryLanguages": [],
+    "humanLanguages": [],
     "databases": [],
     "cloudTechnologies": []
   },
@@ -51,6 +58,8 @@ REQUIRED OUTPUT SHAPE:
     "tools": [],
     "frameworks": [],
     "languages": [],
+    "queryLanguages": [],
+    "humanLanguages": [],
     "databases": [],
     "cloudTechnologies": []
   },
@@ -61,7 +70,12 @@ REQUIRED OUTPUT SHAPE:
 
 RULES:
 - "company" and "title" should use the metadata supplied by the user.
-- Preserve the factual wording of the job posting where useful.
+- Extract candidate requirements from the actual qualification sections. Preserve each full clause once. Fesa derives the scoring list from the original posting when explicit sections are present.
+- Each sourceQuote must be a contiguous, verbatim quote from the supplied posting, and text should repeat the entire quote, not a paraphrase or shortened fragment. Preserve qualifiers, minimum years, level, validity, and alternative groups (A OR B is ONE requirement).
+- category must be education, experience, qualification, certification, licence, projects, other, or skills.technical / skills.soft / skills.tools / skills.frameworks / skills.languages / skills.queryLanguages / skills.humanLanguages / skills.databases / skills.cloudTechnologies.
+- Human and sign languages are not programming or query languages. Qualifications, registration/licences, and duration are not standalone skills.
+- Preserve required/preferred from section headings and wording. Do not include requirements explicitly waived, generic keywords, employer marketing, or ordinary duties unless explicitly required of candidates. Preserve full source clauses, including shared qualifiers and conjunctions; do not turn duties into qualifications.
+- Use original verbatim wording for the older display lists too; do not duplicate alternatives as separate mandatory skills.
 - Do not reinterpret vague statements as definite facts.
 - Clearly separate required and preferred qualifications using language cues such as "required", "must have", "essential", "preferred", "nice to have", "a plus".
 - "summary" must be a concise factual summary of the job posting. Do not mention the user or evaluate their profile.
@@ -113,7 +127,7 @@ export async function extractJobAnalysis({ company, title, jobDescription }) {
     { role: 'user', content: buildUserMessage({ company, title, jobDescription }) },
   ];
 
-  const rawContent = await chatCompletion({ messages });
+  const rawContent = await chatCompletion({ messages, maxTokens: 6000 });
 
   let parsed;
 
@@ -124,7 +138,7 @@ export async function extractJobAnalysis({ company, title, jobDescription }) {
   }
 
   try {
-    const analysis = normalizeJobAnalysis(parsed);
+    const analysis = groundJobAnalysis(normalizeJobAnalysis(parsed), jobDescription);
     return { ...analysis, job: { ...analysis.job, company, title } };
   } catch {
     throw new Error('AI analysis data failed validation.');

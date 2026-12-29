@@ -1,5 +1,7 @@
 import express from 'express';
 import { sendAiRouteError } from '../utils/aiRouteError.mjs';
+import { validateResumeAgainstProfile } from '../../src/services/resumeTruthLock.js';
+import { canAttestRequirement } from '../../src/services/evidenceModel.js';
 import { generateTailoredResume } from '../services/resumeGenerator.mjs';
 
 const router = express.Router();
@@ -26,31 +28,30 @@ router.post('/generate', async (req, res) => {
     const cleanAttested = Array.isArray(userAttestedSkills)
       ? userAttestedSkills
           .map((s) => {
-            if (typeof s === 'string') {
-              const skill = s.trim().slice(0, 200);
-              return skill ? { skill, context: '', category: '' } : null;
-            }
+            if (typeof s === 'string') return null;
             if (!s || typeof s !== 'object') return null;
             const skill = String(s.skill || '').trim().slice(0, 200);
             if (!skill) return null;
             return {
               skill,
-              context: String(s.context || '').trim().slice(0, 500),
+              context: '',
+              requirementId: String(s.requirementId || '').trim().slice(0, 500),
               category: String(s.category || '').trim().slice(0, 100),
             };
           })
-          .filter(Boolean)
+          .filter(s=>s && canAttestRequirement({category:s.category,requirement:s.skill}))
           .slice(0, 50)
       : [];
 
-    const resume = await generateTailoredResume({
+    const proposal = await generateTailoredResume({
       profile,
       jobAnalysis,
       matchAnalysis: matchAnalysis || null,
       userAttestedSkills: cleanAttested,
     });
 
-    return res.status(200).json({ success: true, resume });
+    const {resume,violations}=validateResumeAgainstProfile(profile,proposal,{userAttestedSkills:cleanAttested,matchAnalysis});
+    return res.status(200).json({ success: true, resume, adjustedCount: violations.length });
   } catch (error) {
     return sendAiRouteError(res, error, 'We could not generate your resume. Please try again.');
   }

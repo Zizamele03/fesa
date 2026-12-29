@@ -1,113 +1,76 @@
-# Fesa Phase 1 — Foundation, Reliability & Security
-## Patch 01 — version 0.1.0
+# Fesa Phase 2.2 — Semantic Intelligence & Evidence Calibration
+Patch v0.2.2 | 28 December 2026
 
-**Base:** the original Fesa codebase supplied as fesa.zip on 27 December 2026.
-**Delivery:** complete files, not text snippets. No dependencies added or removed. No database-version bump or destructive migration. No actual .env, .git, node_modules, dist, or real candidate records are included.
-
-### Important before applying
-
-1. Save or commit your current local code changes and back up existing Career Profile JSON and important generated documents. If you have changed any affected files since uploading the ZIP, compare them before overwriting.
-2. Close other Fesa browser tabs and stop both development servers.
-3. Extract this archive. It contains a **fesa/** folder with only NEW and REPLACEMENT files. Copy the **contents of this folder** into your existing Fesa project root (the folder containing package.json), merging folders and replacing files when prompted. Do not create a nested fesa/fesa directory. Do not delete files missing from the patch.
-4. Keep your current private .env intact. The supplied .env.example is only a documented template. Add the new optional limit/timeout/fallback variables from it if you want to customize defaults. If you use Gemini or another provider, keep the endpoint/model that already works for you.
-5. Rotate any API keys included in the earlier shared .env. Check your Git index before committing.
-
-### Clean up the Git index
-
-Run in the existing project root in PowerShell, after preserving your current work. The repository audit found 262 tracked files under node_modules even though it was ignored. This command removes generated files from the index, **not from your local machine**:
-
-```powershell
-git status --short
-git rm -r --cached --ignore-unmatch node_modules dist
-git ls-files .env
-git status --short
-```
-
-If the .env check returns a path, remove it from the Git index using `git rm --cached -- .env` and rotate the affected keys. If a key was ever committed previously, deleting the current file does not remove it from history; review Git history separately before any history rewrite. Never share .env, actual resumes, node_modules or .git in another patch archive.
-
-### Install and test
-
-No dependencies changed. If existing Windows node_modules works, you can keep it. For a clean dependency installation, use `npm ci` in your local root with access to npm. Do not delete package-lock.json merely because the audit environment lacked Linux native bindings.
+## Install over Phase 2.1 (v0.2.1)
+1. Stop both development servers. Commit or back up your current source files and export your Career Profile and any important documents.
+2. Extract the ZIP to a temporary location. Copy **the contents** of the included `fesa/` folder into your existing project root (the folder containing package.json). Replace the listed files and add the new ones. Do not create fesa/fesa.
+3. PATCH_MANIFEST.json is an inventory/checksum record, not executable code. PATCH_GUIDE.md, PROJECT_TREE.txt and TEST_RESULTS.txt are reference documents; you can keep them outside the project. No deletions or dependency changes. Do not replace your .env, node_modules or package-lock.json.
+4. Run from the project root in PowerShell:
 
 ```powershell
 npm run lint
 npm run test:foundation
+npm run test:intelligence
+npm run test:match-consistency
+npm run test:semantic-calibration
 npm test
 npm run build
 ```
 
-Optional real IndexedDB test (uses a separate random localhost origin and temporary browser profile; no production/local Fesa data):
+5. Restart `npm run server` and `npm run dev` in separate terminals. Keep the same browser/origin to access existing IndexedDB data.
+6. Open a saved job, return to Job Analysis and run Analyze My Match. Version 3 saved matches must be recalculated. Existing generated documents are kept but marked for review; previous application-specific requirement reviews must be redone. No DB migration is needed.
+7. If something fails, restore the prior committed files. Do not clear browser storage to troubleshoot.
 
-```powershell
-$env:CHROMIUM_PATH = "C:\Program Files\Google\Chrome\Application\chrome.exe"
-npm run test:storage-browser
-```
+## What changed
+- Direct factual coverage: existing deterministic source-led requirements, explicit language evidence and confirmed alternatives only. AI may never change this score.
+- Deterministic estimate: actual supported portions of scoped requirements earn limited credit. Named skills cannot prove experience duration, production ownership, real users, or a full qualification. Single partial component generally 35; multiple distinct supported activity components of a noncritical requirement 50; known related/transferable matches remain limited. Explicit human language evidence with insufficient level/mode can contribute partial fit, not confirmation.
+- Semantic estimate: a first model proposes up to 18 source-paired relationships and a second model reviews eligible proposals. Exact full evidence quote, job excerpt, compatible category, positive source, and bounded relationship are required for credit; unreviewed advice cannot change a score. The strongest bounded contribution per requirement wins; no stacking with deterministic credit.
+- Semantic weights (per requirement, not points added to entire result):
+  | evidence | related | transferable | equivalent terminology |
+  |---|---:|---:|---:|
+  | named capability | 15 | 25 | 30 |
+  | documented activity | 20 | 35 | 45 |
+  Scoped, critical, alternatives and experience capped at 35 semantic credit. Direct confirmed = 100. Required/preferred aggregation unchanged. Weights are a product heuristic, not an ATS rank, probability, or validated hiring predictor.
+- Two model assessments are not independent verification of a candidate's facts. Known false-equivalent cases, protected conditions, credentials, and language levels cannot get semantic credit. Other errors remain possible; review source evidence.
+- Deduplicated evidence display retains source pointers. One filterable requirements list replaces repeated full cards. Review critical gaps and manual employment conditions separately.
+- Completed semantic assessment stored with the existing application record, keyed by match version, policy version, exact normalized posting identity, profile revision and sent evidence/requirements. Reuse locally across identical applications. Profile or posting edits invalidate it. Deliberate Refresh AI Assessment bypasses reuse; if refresh fails, a compatible prior completed assessment is retained. First-pass failure, incomplete review and malformed output are not considered completed. No global cache or new DB.
+- Fresh semantic assistance may require two logical provider operations (with existing capped retries/fallback and timeouts). It may use more quota than 2.1; no new provider or dependency. Deterministic matching remains available if review fails. Request caps remain local development safeguards. Identical input reuse normally avoids repeating semantic calls; intentional refresh, changed evidence/location/profile, a deleted saved assessment or new browser may change estimates.
+- Only relevant profile evidence is sent, excluding structured references, direct personal fields, human language/credential matching and obvious contact-like free text where possible. Free text can still contain sensitive information. No absolute privacy guarantee.
+- Truth Lock v2 remains authoritative. AI-estimated partial relationships are not resume facts. Existing skill attestation and generation safeguards still apply.
 
-Adjust the path to an existing Chrome/Chromium/Edge executable. If you don't have a compatible browser executable, perform the manual storage checklist below instead.
+## Regression fixture (not your actual CV)
+Synthetic, anonymized Blacksmith-style profile/posting:
+- Normalized required items: 7.
+- Direct confirmation: REST APIs only (14%).
+- Deterministic estimated capability fit: 24%.
+- Mock reviewed transfer from functional/integration testing to evals and named Docker related to cloud deployment: 31% total estimated fit.
+- Two critical experience/production gates remain unconfirmed. Webhooks stays missing.
+These numbers are fixture assertions, not an observed live-model result or a target score. Your profile can produce a different estimate or no increase at all.
 
-### Launch locally
+## Manual sign-off
+1. Use your same saved profile and Blacksmith job; capture confirmed count, deterministic estimate, estimated fit, critical gaps and AI status. Confirm normalized list remains seven unless source changed.
+2. Repeat with the exact same company/title/posting and unchanged profile. Completed reviewed assessment should be reused and scores stay the same; a failed review may be retried.
+3. Check production/real users, duration and tool-specific scope remain unconfirmed unless directly supported. Verify English only gets confirmed when required mode/level is recorded; do not add qualifications solely for a score.
+4. Check each semantic relationship's actual source and caveat; Docker does not prove cloud deployment, generic testing does not prove LLM evaluation.
+5. Deliberately refresh the AI assessment; reproduce a provider outage or stop backend after job analysis. Deterministic score remains usable; prior completed exact input can be retained. Retry after restarting.
+6. Try profiles for retail, healthcare, trade, education, finance and graduate roles, including no qualifications and informal work. Test Java vs JavaScript, related vs equivalent tools, credential/scope gates, ambiguous/negative text, duplicate sources and prompt injection.
+7. Review/edit the Career Profile; verify fresh semantic review is attempted after changes. Test no data loss across reload and old app routes.
+8. Generate, edit and export both documents. No AI suggestion or missing qualification should become a candidate fact. Check exact approved content and no evidence metadata in PDFs.
+9. Test mobile and keyboard navigation, filtering and review modal; ensure long text is usable.
 
-Terminal 1:
-
-```powershell
-npm run server
-```
-
-Terminal 2:
-
-```powershell
-npm run dev
-```
-
-Use http://localhost:5173 (CORS_ORIGIN matches this). API backend defaults to 127.0.0.1:4000; localhost:4000/api/health or localhost:5173/api/health should return success without an AI call. If you use another frontend URL/backend port, update your configuration consistently.
-
-### What changed
-
-- Stable application IDs in existing route URLs; load actual IndexedDB records. Missing/deleted/invalid IDs show a recovery state, never a different or most-recent application. Dashboard has all saved applications with open and delete actions.
-- Application records and Career Profile writes use transactions with optimistic revisions. No silent writing over another tab's changes. Legacy IDs/records retained. The database name and version remain FesaDB v2.
-- Profile edits queue saves; save/load failures are surfaced. New job analysis stays in memory for retry if saving fails rather than repeating AI work. Manual profile creation supported. Resume extraction preview can be redacted before AI extraction, and replacing an upload clears old text.
-- Saved matches and generated documents link to a profile revision; rerunning matching clears earlier requirement review selections and marks existing documents stale. Revoked or revised review marks documents stale. Existing documents remain viewable/editable. Old records without tracked revisions require a fresh match before new AI generation. For stale or pre-patch documents, regenerate or explicitly approve a personally reviewed/edited copy after refreshing the match. Approval is your attestation, not independent AI verification. Existing documents are not deleted. Cancel/navigation guards protect unsaved document edits.
-- Qualification/experience review items cannot become automatic skill attestations merely because the user selected Confirm; only skill-category items are eligible. Complete typed semantic and factual safeguards remain Phase 2.
-- Correct user-provided company/title wins over any AI-extracted metadata. Resume export gets the same profile context as preview for section order (actual PDF fidelity remains Phase 3).
-- API: explicit local server host, more consistent JSON/CORS/error status handling, basic process-local per-client/minute and global/day request budgets, capped provider concurrency, total/per-attempt timeouts, limited retries and same-provider fallback. Raw provider error bodies and parser messages are not logged. No exposed credentials, no third-party rate-limit package.
-- Generation omits structured references, direct contact fields, project URL and certification URL/credential ID from the provider request; resume contact and credential/project links are sourced locally from the Career Profile. Free text may still contain sensitive information; review it before AI use.
-- Dashboard includes a confirmed local-data clear action, which clears Fesa's three stores in a single transaction. It does not erase any data already sent to an AI provider. Close other tabs before use. Back up your data and important PDFs.
-- Frontend and backend ESLint rules, health endpoint, readme and four-phase finishing roadmap; new regression suite and optional browser-storage test.
-
-### Manual verification (use synthetic data or your own consented data)
-
-- [ ] Existing profile opens with original education, experience, skills, URLs and references unchanged.
-- [ ] Start a manual blank profile in a disposable browser profile; edit/save and refresh. Rapid edits are not lost.
-- [ ] Upload PDF/DOCX. Change/redact extracted text before extraction. Replace file with invalid file; old text must not still be available for extraction. Existing extracted Profile remains until intentionally replaced.
-- [ ] Create applications for two distinct employers. Dashboard shows both. Open each, refresh Job Analysis, run matching, refresh Match Analysis, return to Job Analysis, and reopen both. Confirm the same employer/role is selected throughout.
-- [ ] Navigate to /application-package?applicationId=does-not-exist; no unrelated application's documents may appear.
-- [ ] Save a resume and cover letter; refresh and reopen. Edit each; try navigating away without saving and confirm the warning. Check regeneration of edited documents requires confirmation.
-- [ ] Rerun match after a profile edit, or change a reviewed requirement. Existing documents remain saved but flagged stale. Export disabled until regenerated or a copy intentionally reviewed/approved based on fresh match. Do not approve unsupported claims.
-- [ ] Old saved documents before this patch are preserved and flagged untracked; refresh match and either regenerate or personally edit/review/approve before downloading.
-- [ ] Open same record in two tabs; save in one then try saving stale data in the other; the latter should report a conflict, not erase newer work. Export in second tab should reject stale input.
-- [ ] Test provider outage by stopping backend; errors are recoverable and prior saved state remains. Restart; job form retry works. Do not intentionally exhaust real API quotas.
-- [ ] Confirm reference/contact privacy message before upload extraction; use editable preview to remove sensitive fields. No real reference data should be used in test fixtures.
-- [ ] Delete one disposable application, verify unrelated app still exists. **Test Delete All on a disposable browser profile only**; it deliberately deletes local profile, applications and settings.
-- [ ] Confirm desktop/mobile layout with existing styling, accessible keyboard navigation and review modal focus.
-
-### Tests actually executed in the audit workspace
-
-- Full lint with archived JavaScript dependencies and extended server configuration: PASS, zero errors.
-- New Node foundation suite: **15/15 passed**, including real local HTTP requests and isolated mock-provider integration through the five AI routes. No live provider requests or actual candidate content.
-- JavaScript/module syntax check: PASS.
-- Existing full Vitest suite and Vite production build: attempted, blocked before compilation/testing by missing Linux Rolldown native binding (the uploaded dependency bundle was Windows-specific). Must run locally.
-- Optional real IndexedDB browser test: attempted but could not launch Chromium — the execution environment did not have the actual browser binary. Run locally or perform manual checks. DOM/browser workflow, actual PDF output, live AI quality and dependency vulnerability scan remain unverified.
-
-**This patch is not a public-launch approval.** In-memory API budgets reset on process restart and are not distributed, CORS is not authentication, free-provider quotas are not guaranteed, and privacy notice is not a comprehensive legal policy. Deployment protection and real beta validation remain Phase 4. The known scoring and prose Truth Lock defects are the next major work package (Phase 2).
-
-### Suggested Git commit
-
-After local checks pass:
-
+See TEST_RESULTS.txt for actual local checks and unverified items. Commit after your local validation:
 ```powershell
 git add .
-git diff --cached --stat
-git commit -m "fix: harden Fesa application persistence and API reliability"
+git commit -m "feat(match): calibrate semantic evidence and capability fit while preserving Truth Lock"
 ```
 
-Read PROJECT_TREE.txt and PATCH_MANIFEST.json for the exact resulting source layout, pre-/post-file hashes, and new vs replacement files. Retain your original source and backups until the checks pass.
+## Patch file roles
+- `src/services/requirementFacets.js`: literal components, partial evidence and human language scope.
+- `src/services/semanticPolicy.js`: shared quote/scope/privacy checks, relationship limits.
+- `src/services/semanticAssessmentCache.js`: versioned local reuse.
+- `src/services/matchEngine.js`, `jobRequirements.js`, `postingRequirements.js`: deterministic evidence, normalization, scoring and conditions.
+- `src/services/aiMatchMerge.js`, `matchSuggestionApi.js`: bounded request and safe merge.
+- `server/routes/matchAnalysis.mjs`, `server/services/matchSuggestionExtractor.mjs`, `server/utils/matchSuggestionValidator.mjs`, `server/services/aiProvider.mjs`: proposal/review, validation, provider deadline.
+- `src/pages/JobAnalysis.jsx`, `MatchAnalysis.jsx`: review/reuse/refresh and clarity.
+- `tests/`: existing regressions updated for versioned behavior; new semantic regression suite.
+- `package.json`, `README.md`, `docs/Fesa_Finish_Roadmap.md`: script and documentation.

@@ -1,13 +1,17 @@
 export const SKILL_ALIASES = {
   'amazon web services': 'aws',
+  'microsoft excel': 'excel',
+  'ms excel': 'excel',
+  'microsoft word': 'word',
+  'ms word': 'word',
   'aws cloud': 'aws',
-  'amazon cloud': 'aws',
+
 
   'microsoft azure': 'azure',
   'azure cloud': 'azure',
 
   'google cloud platform': 'gcp',
-  'google cloud': 'gcp',
+
 
   'javascript': 'javascript',
   'java script': 'javascript',
@@ -41,16 +45,16 @@ export const SKILL_ALIASES = {
   docker: 'docker',
 
   'terraform': 'terraform',
-  tf: 'terraform',
+
 
   'python': 'python',
-  py: 'python',
+
 
   'golang': 'go',
   'go language': 'go',
 
   'typescript': 'typescript',
-  ts: 'typescript',
+
 
   'c sharp': 'c#',
   csharp: 'c#',
@@ -62,6 +66,7 @@ export const SKILL_ALIASES = {
   fsharp: 'f#',
 
   'rest api': 'rest api',
+  'rest apis': 'rest api',
   restful: 'rest api',
 
   'graphql api': 'graphql',
@@ -124,14 +129,22 @@ export const STOP_WORDS = new Set([
   'nice',
 ]);
 
+// Unicode-aware normalization with real word boundaries. Preserve programming
+// language symbols, and do not collapse separated words into a new term.
+export function normalizeTerm(value = '') {
+  return String(value ?? '').normalize('NFKC').toLowerCase()
+    .replace(/\bjava[\s-]+script\b/gu, 'javascript')
+    .replace(/[^\p{L}\p{N}+#.]+/gu, ' ')
+    .replace(/(^|\s)\.(?=\s|$)/g, ' ')
+    .replace(/\.(?=\s|$)/g, '')
+    .replace(/\s+/g, ' ').trim();
+}
+
+const aliasIndex = new Map(Object.entries(SKILL_ALIASES).map(([key, value]) => [
+  normalizeTerm(key), normalizeTerm(value),
+]));
+
 export function canonicalizeSkill(value) {
-  if (!value) return '';
-
-  const normalized = String(value)
-    .toLowerCase()
-    .replace(/[^a-z0-9+#. ]/gi, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  return SKILL_ALIASES[normalized] || normalized;
+  const normalized = normalizeTerm(value);
+  return aliasIndex.get(normalized) || normalized;
 }
